@@ -167,3 +167,14 @@ nav button:disabled{opacity:.5}
   .transport-main #countTempo{height:32px}
   body:not(.fullscore) .scoreview{height:clamp(240px,calc(100dvh - 285px),600px)}
 }
+
+/* Fixed centre targeting guide. It remains outside the scrolling score. */
+.score-region{position:relative;min-width:0}
+.fullscore .score-region{display:flex;flex:1;min-height:0;overflow:hidden}
+.fullscore .score-region .scoreview{width:100%;flex:1;min-height:0}
+.sync-crosshair{position:absolute;top:50%;left:0;width:100%;height:0;z-index:8;pointer-events:none}
+.sync-crosshair::before{content:'';position:absolute;left:8px;right:8px;top:0;border-top:1px dashed #facc15;filter:drop-shadow(0 1px 0 #191919b0)}
+.sync-crosshair span{position:absolute;top:0;left:50%;width:32px;height:32px;transform:translate(-50%,-50%);border:2px solid #facc15;border-radius:50%;box-shadow:0 0 0 1px #16191b,0 0 5px #16191b99}
+.sync-crosshair span::before,.sync-crosshair span::after{content:'';position:absolute;background:#facc15;box-shadow:0 0 0 1px #16191b}
+.sync-crosshair span::before{height:2px;width:42px;left:50%;top:50%;transform:translate(-50%,-50%)}
+.sync-crosshair span::after{width:2px;height:42px;left:50%;top:50%;transform:translate(-50%,-50%)}
