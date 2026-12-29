@@ -178,3 +178,16 @@ nav button:disabled{opacity:.5}
 .sync-crosshair span::before,.sync-crosshair span::after{content:'';position:absolute;background:#facc15;box-shadow:0 0 0 1px #16191b}
 .sync-crosshair span::before{height:2px;width:42px;left:50%;top:50%;transform:translate(-50%,-50%)}
 .sync-crosshair span::after{width:2px;height:42px;left:50%;top:50%;transform:translate(-50%,-50%)}
+
+/* Full-screen PDF sync drawer shares the existing edit controls. */
+#fullSyncToggle,#closeFullSync{display:none}
+.fullscore #fullSyncToggle{display:inline-flex;align-items:center;justify-content:center}
+.fullscore #fullSyncToggle[aria-expanded="true"]{color:var(--accent);background:#3c341c;border-color:#8a7328}
+.fullscore.sync-drawer-open .player-side{display:block;position:fixed;top:var(--sync-drawer-top,70px);bottom:var(--sync-drawer-bottom,72px);right:8px;width:min(325px,calc(100vw - 16px));overflow:auto;overscroll-behavior:contain;background:#1c2228;box-shadow:0 8px 24px #000a;border:1px solid var(--line);border-radius:12px;z-index:15;padding:0}
+.fullscore.sync-drawer-open .player-side>.panel{padding:14px;margin:0;border:0;box-shadow:none;background:transparent}
+.fullscore.sync-drawer-open .player-side>.panel:nth-child(n+2){display:none}
+.fullscore.sync-drawer-open #closeFullSync{display:inline-flex;align-items:center;justify-content:center;padding:4px 9px;font-size:18px;line-height:1.1}
+.fullscore.sync-drawer-open .player-side .panelhead{gap:6px;align-items:center}
+
+/* Scrollable edge spacers centre first/last score lines without inflating the viewport. */
+.scoreview::before,.scoreview::after{content:'';display:block;height:var(--centre-space,0px);pointer-events:none}
