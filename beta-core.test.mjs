@@ -11,3 +11,13 @@ let m=selectMarkers({markers:[{time:0,page:1,progress:.1},{time:10,page:2,progre
 m=selectMarkers({markers:[],time:15,duration:30,startPage:2,endPage:4,startTime:0,endTime:30,pageCount:6});assert.equal(m.page,3);assert.equal(m.progress,.5);
 assert.deepEqual(defaultLoop(29,30),{a:20,b:30});assert.equal(setLoopA(10,5),4.75);assert.equal(setLoopB(0,5,10),5.25);
 assert.equal(validId('../bad'),false);assert.notEqual(cacheKey('a',{id:'file',modifiedTime:'t1'}),cacheKey('b',{id:'file',modifiedTime:'t1'}));assert.notEqual(cacheKey('a',{id:'file',modifiedTime:'t1'}),cacheKey('a',{id:'file',modifiedTime:'t2'}));assert.equal(driveQuote("a'b"),"a\\'b");console.log('All catalogue, checkpoint, loop and cache-key unit tests passed.');
+
+// Jump mode uses the current marker's coordinates (never the interpolated ratio).
+const jumpMarkers=[{time:0,page:1,progress:0},{time:5,page:1,progress:.6},{time:10,page:2,progress:1}];
+const jumpAt=t=>{const {page,progress}=selectMarkers({markers:jumpMarkers,time:t,duration:15,pageCount:2});return {page,progress}};
+assert.deepEqual(jumpAt(4.999),{page:1,progress:0});
+assert.deepEqual(jumpAt(5),{page:1,progress:.6});
+assert.deepEqual(jumpAt(9.999),{page:1,progress:.6});
+assert.deepEqual(jumpAt(10),{page:2,progress:1});
+assert.deepEqual(jumpAt(2),{page:1,progress:0});
+console.log('Centred jump checkpoint boundary tests passed.');
