@@ -138,3 +138,32 @@ nav button:disabled{opacity:.5}
 @media(max-width:650px){.file-row{grid-template-columns:1fr;gap:8px}.file-row select{width:100%}.marker-edit{grid-template-columns:1fr 60px 60px 30px}.pdfsheet{margin-bottom:7px}}
 [hidden]{display:none!important}.mainwrap:not(.player-active){max-width:1400px;padding:30px 36px 80px}.fullscore .mainwrap.player-active{padding:0}.pdfsheet canvas{max-height:none}.pdfsheet.loading::before{pointer-events:none}
 @media(max-width:650px){.mainwrap:not(.player-active){padding:20px 12px 50px}}
+
+/* Compact playback console: give the score more vertical room. */
+.player .transport{padding:4px 9px 6px;display:flex;flex-direction:column;gap:4px}
+.timeline-row{display:flex;align-items:center;gap:8px;min-width:0;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;line-height:1.2}
+.timeline-row span{flex:none;min-width:3.5ch;white-space:nowrap}
+.timeline-row #duration{text-align:right}
+.transport .timeline-row .timeline{flex:1 1 auto;width:0;min-width:0;margin:0;border:0;background:transparent;padding:0;height:18px}
+.transport-main{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 10px;min-width:0}
+.transport-main .toolbar,.transport-main .controlrow{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;margin:0;gap:4px;min-width:0;max-width:100%}
+.transport-main button,.transport-main .play,.transport-main select{min-height:29px;font-size:12px;line-height:1.2;padding:5px 8px;border-radius:6px;white-space:nowrap}
+.transport-main .play{min-width:65px;padding-inline:11px}
+.transport-main label{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.transport-main #countTempo{height:29px;font-size:12px}
+.player .loopbound{margin:0;padding:4px 8px}
+.player .loopcaption{font-size:11px;line-height:1.2;gap:4px}
+.player .loopcontrols button{min-height:29px;font-size:12px;padding:4px 7px}
+@media(min-width:1100px){
+  .fullscore .player .loopbound{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;align-items:center}
+  .fullscore .player .loopcaption{grid-column:1/-1}
+}
+@media(min-width:1051px){body:not(.fullscore) .scoreview{height:clamp(280px,calc(100dvh - 315px),900px)}}
+@media(min-width:651px) and (max-width:1050px){body:not(.fullscore) .scoreview{height:clamp(260px,calc(100dvh - 305px),700px)}}
+@media(max-width:650px){
+  .player .transport{padding:4px 6px 6px;gap:3px}
+  .transport-main{gap:3px}
+  .transport-main button,.transport-main .play,.transport-main select{min-height:32px;padding:5px 7px}
+  .transport-main #countTempo{height:32px}
+  body:not(.fullscore) .scoreview{height:clamp(240px,calc(100dvh - 285px),600px)}
+}
