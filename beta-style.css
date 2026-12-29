@@ -191,3 +191,21 @@ nav button:disabled{opacity:.5}
 
 /* Scrollable edge spacers centre first/last score lines without inflating the viewport. */
 .scoreview::before,.scoreview::after{content:'';display:block;height:var(--centre-space,0px);pointer-events:none}
+
+/* Temporary freehand drawing, separate from original PDF pixels and saved sync data. */
+.pdf-ink{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;overflow:hidden}
+.pdf-ink path{stroke-linecap:round;stroke-linejoin:round;fill:none}
+.score-dark .pdf-ink path[data-colour="black"]{filter:drop-shadow(0 0 1px #fff)}
+.ink-mode .pdfsheet{touch-action:none;user-select:none;cursor:crosshair}
+.ink-mode.ink-erasing .pdfsheet{cursor:cell}
+.draw-tools{position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:10;display:flex;gap:5px;align-items:center;justify-content:center;flex-wrap:wrap;width:max-content;max-width:calc(100% - 18px);background:#1c2228f5;border:1px solid var(--line);border-radius:10px;padding:6px 8px;box-shadow:0 5px 18px #0007}
+.draw-tools button,.draw-tools select{min-height:30px;padding:4px 8px;font-size:12px;border-radius:6px;white-space:nowrap}
+.draw-tools .ink-colour,.draw-tools .ink-size-label{display:inline-flex;gap:5px;align-items:center}
+.draw-tools .ink-size-label{font-size:12px;margin:0}
+.draw-tools .ink-size-label select{width:auto;max-width:122px;margin:0}
+.ink-dot{width:12px;height:12px;border-radius:50%;display:block;border:1px solid #9aa5af}
+.ink-dot.red{background:#dc2626;border-color:#fecaca}
+.ink-dot.black{background:#080808;border-color:#b9c1c8}
+#drawToggle[aria-pressed="true"],.draw-tools button[aria-pressed="true"]{background:#3c341c;color:#facc15;border-color:#8a7328}
+.ink-temporary{font-size:11px;color:var(--muted);white-space:nowrap}
+@media(max-width:650px){.draw-tools{top:5px;padding:5px;gap:3px}.draw-tools button,.draw-tools select{min-height:32px;padding:4px 6px}.ink-temporary{flex-basis:100%;text-align:center}}
