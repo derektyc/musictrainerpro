@@ -1,14 +1,21 @@
-// Set the verified HTTPS server endpoint only after the owner provisions and tests it.
-export const AUTH_ENDPOINT='';
+// Deployment URL of the account verifier only; not a credential. Paste the verified Apps Script /exec URL.
+export const AUTH_ENDPOINT='https://script.google.com/macros/s/AKfycbyAuiJQU60wyDe1d31MkJo8S5JSoVFVacIIIFdT7DFqGUgxfNRDTWmg4BO4uspXMjOqNA/exec';
 export function createAuthClient(endpoint=AUTH_ENDPOINT,fetcher=fetch){
- const url=endpoint.replace(/\/+$/,'');
- if(url&&!/^https:\/\/[A-Za-z0-9.-]+(?::\d+)?$/.test(url))throw Error('Invalid auth endpoint');
+ const url=endpoint.trim();
+ if(url&&!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url))throw Error('Invalid Apps Script account endpoint');
  let session=null;
- async function request(path,{method='GET',body,signal,binary=false}={}){
-  if(!url)throw Error('Account service not configured');
-  const response=await fetcher(url+path,{method,headers:{...(session?{Authorization:'Bearer '+session.token}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:'no-store',signal});
-  if(!response.ok){if(response.status===401)session=null;let d=await response.json().catch(()=>({}));throw Error(d.error||'Account service unavailable')}
-  return binary?response.blob():response.json();
+ async function request(action,body={}){
+  if(!url)throw Error('Account verification is not configured');
+  const res=await fetcher(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({action,...(session?{token:session.token}:{}),...body}),credentials:'omit',redirect:'follow'});
+  if(!res.ok)throw Error('Account service unavailable');
+  let result;try{result=await res.json()}catch{throw Error('Account service returned an unexpected response')}
+  if(!result.ok){if(result.expired)session=null;throw Error(result.error||'Unable to verify account')}
+  return result;
  }
- return {configured:!!url,get session(){return session},async signIn(email,password){session=await request('/login',{method:'POST',body:{email,password}});return session},async signOut(){try{if(session)await request('/logout',{method:'POST',body:{}})}finally{session=null}},catalogue:()=>request('/catalogue'),media:(id,signal)=>request('/media/'+encodeURIComponent(id),{signal,binary:true}),metadata:(id,signal)=>request('/media/'+encodeURIComponent(id)+'/metadata',{signal}),sync:(trackId,entry)=>request('/sync',{method:'POST',body:{trackId,entry}})};
+ return {configured:!!url,supportsMedia:false,get session(){return session&&session.expires>Date.now()?session:null},
+ async signIn(email,password){session=null;const r=await request('login',{email,password});if(!r.token||!['teacher','student'].includes(r.role)||!Number.isFinite(r.expires))throw Error('Invalid account response');return session=r;},
+ async verify(){if(!session)throw Error('Sign-in required');const r=await request('session');session={...session,...r};return session;},
+ async signOut(){try{if(session)await request('logout')}finally{session=null}},
+ async catalogue(){await this.verify();return {files:[],workspace:null,pro:{format:'DT Music Trainer Pro Sync Workspace',version:1,entries:{}}}},
+ async media(){throw Error('Student media delivery is not enabled')},async metadata(){throw Error('Student media delivery is not enabled')},async sync(){throw Error('Use the authorised teacher Google Drive connection to save sync')}};
 }
