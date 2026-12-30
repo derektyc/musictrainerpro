@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {webcrypto} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {app} from './server.mjs';
 import {hashPassword,verifyPassword,parseRoster,LIBRARY_ID,TEACHER_EMAIL,scopedCatalogue} from './auth-core.mjs';
@@ -23,4 +24,12 @@ test('scope, authentication, revoked account, media and teacher authorization',a
  assert.equal((await req('/sync',teacher.token,{trackId:'audioA',entry:{pdfId:'scoreA',startPage:1,endPage:1,startTime:0,endTime:10,markers:[{time:0,page:1,progress:.1}]}})).status,200);assert(saved.entries.audioA);
  rows[2][2]=false;assert.equal((await req('/catalogue',student.token)).status,401);
  assert.equal((await req('/logout',teacher.token,{})).status,200);assert.equal((await req('/catalogue',teacher.token)).status,401);
+});
+
+test('browser-generated salted PBKDF2 hashes verify on the server',async()=>{
+ const password='test-unique-app-password',salt=webcrypto.getRandomValues(new Uint8Array(16));
+ const key=await webcrypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);
+ const digest=await webcrypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt,iterations:600000},key,256);
+ const hash='pbkdf2-v1$'+Buffer.from(salt).toString('base64url')+'$'+Buffer.from(digest).toString('base64url');
+ assert(await verifyPassword(password,hash));assert(!await verifyPassword('not-the-password',hash));
 });
