@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import {songIdentity,mappedSources,autoSource,inferredPdf,manualSources,audioFeatures,estimateOffset,shiftMapping,HOP} from './beta-sync-reuse.mjs';
+const t=(id,name,folder='Drums/Grade 1')=>({id,name,folder,kind:'audio'});
+let full=t('full1','RGP G0 Full Rudder (full).mp3'),back=t('back1','RGP G0 Full Rudder (bt no click).mp3'),other=t('other','RGP G0 Full Rudder (full).mp3','Guitar'),wrong=t('wrong','RGP G0 Rudder (full).mp3'),vocal=t('vocal','RGP G0 Full Rudder (full) with vocals.mp3');let pdf={id:'pdf1',kind:'pdf'};
+const mapping={pdfId:pdf.id,markers:[{time:2,page:2,progress:.3},{time:12,page:3,progress:.4}],endPage:5,endTime:19};
+let entries={full1:mapping,other:mapping,wrong:mapping},cat={audio:[full,back,other,wrong,vocal],byId:new Map([['pdf1',pdf]])};
+assert.deepEqual(songIdentity(back),{title:'rgp g0 full rudder',version:'backing'});
+assert.equal(songIdentity(vocal).title,songIdentity(full).title);
+assert.equal(songIdentity(t('x','Part (Melodic Lead) (bt click) with vocals.mp3')).title,'part (melodic lead)');
+assert.equal(songIdentity(t('x','Song (drums bt with click).mp3')).title,'song');
+assert.equal(mappedSources(back,pdf,cat,entries).length,1);
+assert.equal(autoSource(back,mappedSources(back,pdf,cat,entries)).track.id,'full1');
+assert.equal(inferredPdf(back,cat,entries),'pdf1');
+entries.vocal=mapping;assert.equal(autoSource(back,mappedSources(back,pdf,cat,entries)),null);
+assert(manualSources(back,pdf,cat,entries).some(s=>s.manualOnly&&s.track.id==='wrong'));
+const p=shiftMapping(mapping,3,20,5);assert.equal(p.markers[0].time,5);assert.equal(p.markers[0].page,2);assert.equal(p.endTime,20);assert.equal(shiftMapping(mapping,-3,20,5).dropped,1);
+const rate=8000,n=rate*45;let a=new Float32Array(n),b=new Float32Array(n),noise=1234,rand=()=>((noise=(noise*1664525+1013904223)>>>0)/4294967296);
+for(let t=.8;t<37;t+=.15+rand()*.7){let k=Math.floor(t*rate),len=Math.floor(rate*(.05+rand()*.15));for(let i=0;i<len;i++){let x=Math.sin(i/5)*(1-i/len)*(.5+rand()*.5);if(k+i<n)a[k+i]+=x;if(k+i+rate*3.2<n)b[k+i+Math.round(rate*3.2)]+=x*.75}}
+for(let i=0;i<n;i++)b[i]+=(rand()-.5)*.003;
+let result=estimateOffset(audioFeatures([a],rate),audioFeatures([b],rate));console.log('Positive shift estimate',result);assert(result.ok);assert(Math.abs(result.offset-3.2)<.06);
+let neg=estimateOffset(audioFeatures([b],rate),audioFeatures([a],rate));assert(neg.ok);assert(Math.abs(neg.offset+3.2)<.06);
+assert.equal(estimateOffset(audioFeatures([new Float32Array(n)],rate),audioFeatures([b],rate)).ok,false);
+let periodic=new Float32Array(n);for(let k=0;k<n;k+=rate)periodic.fill(.7,k,k+40);assert.equal(estimateOffset(audioFeatures([periodic],rate),audioFeatures([periodic],rate)).ok,false);
+console.log('All reuse matching, offset, ambiguity and marker-shift tests passed.');
