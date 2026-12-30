@@ -44,7 +44,7 @@ export function scopedCatalogue(account,files,manifest,pro){
  // Prevent unrelated metadata/paths from leaking to students.
  if(account.role!=='teacher'&&workspace){const allowedLegacy=new Set(filtered.map(f=>String(f.id)));const folders=new Map((manifest.folders||[]).map(f=>[String(f.id),f]));for(const f of filtered){let id=String(f.folderId),seen=new Set();while(folders.has(id)&&!seen.has(id)){seen.add(id);const folder=folders.get(id);if(!workspace.folders.some(item=>String(item.id)===id))workspace.folders.push({id:folder.id,name:folder.name,parentId:folder.parentId});id=String(folder.parentId)}}
  workspace.files=filtered.map(f=>({...f,linkedPdfId:allowedLegacy.has(String(f.linkedPdfId))?f.linkedPdfId:null}));}
- const entries=Object.fromEntries(Object.entries(pro?.entries||{}).filter(([id,e])=>ids.has(id)&&(!e.pdfId||ids.has(e.pdfId))));
+ const entries=Object.fromEntries(Object.entries(pro?.entries||{}).filter(([id,e])=>ids.has(id)&&(!e.pdfId||ids.has(e.pdfId))).map(([id,e])=>[id,account.role==='teacher'?e:({...e,derivedFrom:undefined})]));
  return {files:visible,workspace,pro:{format:'DT Music Trainer Pro Sync Workspace',version:1,entries}};
 }
 export class Sessions {
