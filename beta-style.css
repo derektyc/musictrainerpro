@@ -209,3 +209,27 @@ nav button:disabled{opacity:.5}
 #drawToggle[aria-pressed="true"],.draw-tools button[aria-pressed="true"]{background:#3c341c;color:#facc15;border-color:#8a7328}
 .ink-temporary{font-size:11px;color:var(--muted);white-space:nowrap}
 @media(max-width:650px){.draw-tools{top:5px;padding:5px;gap:3px}.draw-tools button,.draw-tools select{min-height:32px;padding:4px 6px}.ink-temporary{flex-basis:100%;text-align:center}}
+
+.ink-dot.white{background:#fff;border-color:#9aa5af}
+/* Explicit page geometry prevents raster dimensions from changing layout. */
+.pdfsheet{aspect-ratio:var(--aspect,.707)}
+.pdfsheet canvas{height:100%;width:100%;object-fit:fill}
+
+/* Combined hierarchical library */
+.library-breadcrumb{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 12px;padding:8px 0;color:var(--muted)}
+.library-breadcrumb .linkbtn{padding:4px 2px;color:#facc15;overflow-wrap:anywhere}
+.library-manage,.library-bulk{margin:14px 0;gap:8px}
+.library-manage button,.library-bulk button,.library-row button{font-size:13px;padding:7px 10px}
+.library-drop{border:1px dashed #505d69;color:var(--muted);padding:12px;border-radius:10px;text-align:center;font-size:14px}
+.library-drop.drag-active{border-color:#facc15;background:#facc1520}
+.library-row{display:grid;grid-template-columns:22px 28px minmax(140px,1fr) auto;align-items:center;gap:10px;border-top:1px solid var(--line);padding:11px 5px;min-width:0}
+.library-row input[type=checkbox]{width:17px;height:17px;accent-color:#facc15;cursor:pointer}
+.library-row:has(input[hidden]){grid-template-columns:28px minmax(140px,1fr) auto}
+.library-row-detail{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+.library-icon{color:#facc15;font-size:21px;text-align:center}
+.library-row .actions{justify-content:flex-end;max-width:470px}
+.library-row .actions select{max-width:220px;padding:7px;font-size:13px;width:auto}
+.library-row.selected-row{background:#facc1514}
+.library-move-dialog{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:12px;background:#252b31;border-radius:8px}
+.library-move-dialog select{width:auto;flex:1}
+@media(max-width:850px){.library-row{grid-template-columns:22px 28px minmax(0,1fr)}.library-row:has(input[hidden]){grid-template-columns:28px minmax(0,1fr)}.library-row .actions{grid-column:2/-1;justify-content:flex-start;max-width:none}}

@@ -13,3 +13,9 @@ Sync: existing legacy checkpoint format time/page/progress is preserved and impo
 
 ## Verification
 Catalogue pairing, legacy links + checkpoints, ambiguous pairing, scope validation, marker interpolation, loop boundaries, and account/file-version cache keys tested in Node. Browser UI tested with original synthetic two-page QA PDF and 24-second silent PCM WAV: actual PDF.js rendered both pages, decoded audio 24s, playback, +5s seek, 75% speed, loop boundary and repeat, visual sync marker and Save local mapping. Real Google authentication and end-to-end source file access require the teacher to connect the existing Google account; not yet verified in the developer browser. No student accounts, real homework, grading, or multi-device progress in this phase.
+
+## December 30 update (v8)
+- White PDF marker, Q shortcut while editing sync, and zoom anchor preservation on mixed-size multi-page PDFs.
+- Hierarchical original library and combined media list, with explicitly confirmed teacher-only library management; logical folders and original asset IDs remain compatible with the regular Trainer.
+- Account-service source and offline password hash helper included. The email/password service is **not active** until a secure server has been separately deployed and verified. Existing teacher Google OAuth is retained as the working fallback; student accounts are not yet available in production.
+- Local tests use synthetic fixtures only. Real Drive destructive operations are never run during QA.
