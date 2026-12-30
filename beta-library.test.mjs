@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {libraryModel,folderCreate,fileRecord,renameItem,moveItems,deletePlan,applyDelete,uploadPath,workspaceOK} from './beta-library.mjs';
+let w={format:'DT Music Trainer Cloud Workspace',version:2,files:[],folders:[]};
+assert(workspaceOK(w));let drums=folderCreate(w,null,'Drums'),grade=folderCreate(w,drums.id,'Grade 1'),guitar=folderCreate(w,null,'Guitar');
+const pdf={id:'asset_pdf_1',name:'Piece.pdf',mimeType:'application/pdf',size:42},audio={id:'asset_mp3_1',name:'Piece.mp3',mimeType:'audio/mpeg',size:44};
+let p=fileRecord(w,pdf,grade.id),a=fileRecord(w,audio,grade.id);a.linkedPdfId=p.id;assert.equal(fileRecord(w,audio,grade.id).id,a.id);
+let model=()=>libraryModel({audio:[audio],pdfs:[pdf]},w);
+assert.equal(model().visible(null).folders.length,2);
+assert.equal(model().visible(String(drums.id),'piece').files.length,2);
+assert.equal(model().visible(String(guitar.id),'piece').files.length,0);
+assert.equal(model().path(String(grade.id)),'Library / Drums / Grade 1');
+assert.throws(()=>folderCreate(w,null,'drums'),/already contains/);
+assert.equal(uploadPath(w,null,'Drums/Grade 1/X.mp3'),String(grade.id));
+assert.throws(()=>moveItems(w,[{type:'folder',key:String(drums.id)}],String(grade.id)),/descendant/);
+renameItem(w,{type:'file',key:audio.id},'Backing.mp3');assert.equal(a.name,'Backing.mp3');
+moveItems(w,[{type:'file',key:audio.id}],String(guitar.id));assert.equal(a.folderId,guitar.id);
+const plan=deletePlan(w,[{type:'folder',key:String(drums.id)}]);assert.deepEqual([...plan.assetIds],[pdf.id]);applyDelete(w,plan);assert.equal(w.files.length,1);assert.equal(w.files[0].driveFileId,audio.id);assert.equal(a.linkedPdfId,null);
+console.log('Library folder, search, duplicate guard, move, linked deletion tests passed');
