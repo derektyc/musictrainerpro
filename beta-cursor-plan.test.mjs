@@ -44,3 +44,40 @@ assert.deepEqual(state.cursorPoints,saved,'saved mapping untouched until save');
 vmctx.toggleCursorEdit();assert(!state.cursorEdit&&state.cursorDirty);assert.equal(state.cursorDraft[3].time,7);vmctx.toggleCursorEdit();assert.equal(state.cursorDraft[3].time,7,'draft preserved when closing and reopening');
 assert(src.includes('const validated=validateCursorDraft(cursorDraft(),duration(),state.doc.numPages);if(!validated.ok)'));
 console.log('PASS: draft layout alignment/order, timing bounds and duplicate protection; real app handlers preserve saved mapping, phase changes and pending draft, disable loop, T respects input/repeat/seek, only timed draft can save, sync lines unchanged');
+
+// Equal spacing follows the last point of the active staff row, not the
+// selected point, without shifting earlier points or reusing timing data.
+for(const id of ['cursorSpacingTools','cursorSpacing','cursorSpaceNext'])assert(html.includes('id="'+id+'"'));
+const first=planCursorPoint([],{page:1,x:.25,y:.3});
+let repeated=plan.planSpacedCursorPoint(first.points,first.alignment,12.5);
+assert(repeated.ok);assert.deepEqual(repeated.points,[{time:null,page:1,x:.25,y:.3},{time:null,page:1,x:.375,y:.3}]);
+assert(!plan.planSpacedCursorPoint(first.points,null,10).ok);
+assert(!plan.planSpacedCursorPoint(first.points,first.alignment,0).ok);
+assert(!plan.planSpacedCursorPoint(first.points,first.alignment,NaN).ok);
+assert(!plan.planSpacedCursorPoint(first.points,first.alignment,90).ok);
+assert(!plan.planSpacedCursorPoint([...first.points,{time:null,page:1,x:.1,y:.3}],first.alignment,15).ok);
+assert(!plan.planSpacedCursorPoint(Array(5000).fill(first.points[0]),first.alignment,10).ok);
+assert(!plan.planSpacedCursorPoint(first.points,{page:2,y:.3},10).ok);
+assert(!plan.planSpacedCursorPoint(first.points,{page:1,y:.7},10).ok);
+
+// Real editor handler via synthetic user entry point: first click, R, row
+// end, new row click, R again, and timing pass T remains separate.
+state.cursorAlignment=null;
+$('cursorSpacing').value='10';
+const rKey=(target={},repeat=false)=>keys({key:'r',target,repeat,preventDefault(){prevented++}});
+const base=state.cursorDraft.length;
+rKey();assert.equal(state.cursorDraft.length,base);
+vmctx.addCursorPoint({clientX:800,clientY:400},1);
+assert(!$('cursorSpacingTools').hidden);
+rKey({tagName:'INPUT'});rKey({},true);assert.equal(state.cursorDraft.length,base+1);
+rKey();assert.equal(state.cursorDraft.at(-1).x,.9);assert.equal(state.cursorDraft.at(-1).y,.4);assert.equal(state.cursorDraft.at(-1).time,null);
+rKey();assert.equal(state.cursorDraft.at(-1).x,1);
+rKey();assert.equal(state.cursorDraft.length,base+3);assert.match(toasts.at(-1),/End of staff row/);
+state.cursorAlignment=null;
+rKey();assert.equal(state.cursorDraft.length,base+3);assert.match(toasts.at(-1),/Set new alignment/);
+vmctx.addCursorPoint({clientX:250,clientY:750},2);$('cursorSpacing').value='7.5';
+rKey();assert.equal(state.cursorDraft.at(-1).x,.325);assert.equal(state.cursorDraft.at(-1).page,2);assert.equal(state.cursorDraft.at(-1).y,.75);
+assert.equal(state.cursorDraft.at(-1).time,null);
+vmctx.setCursorPass('timing');assert($('cursorSpacingTools').hidden);rKey();assert.equal(state.cursorDraft.length,base+5);
+assert.deepEqual(state.cursorPoints,saved);assert.deepEqual(state.markers,markers);
+console.log('PASS: spacing geometry, bounds, duplicate protection, placement-only R with input/repeat guard, new row/page and unchanged timing workflow');
