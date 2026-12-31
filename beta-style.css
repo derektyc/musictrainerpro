@@ -341,3 +341,52 @@ body:not(.fullscore) #playerView .scoreview{height:clamp(230px,calc(100dvh - 380
  body:not(.fullscore) #playerView .scoreview{height:clamp(220px,calc(100dvh - 500px),800px)}
 }
 @media(min-width:1051px){body:not(.fullscore) #playerView .transport-main{grid-template-columns:minmax(150px,1fr) minmax(0,2.5fr)}}
+
+/* v19: the docked Player occupies the exact workspace rectangle. Both modes
+   share the same flexible score and overlay drawer layout. */
+body.player-workspace{overflow:hidden}
+body.player-workspace .shell{height:100dvh;min-height:0;overflow:hidden}
+body.player-workspace .main{display:flex;flex-direction:column;min-width:0;height:100%;min-height:0;overflow:hidden}
+body.player-workspace:not(.fullscore) .top{flex-shrink:0}
+body.player-workspace .mainwrap.player-active{flex:1;min-height:0;width:100%;max-width:none;padding:0;margin:0;overflow:hidden}
+body.player-workspace #playerView{height:100%;min-height:0;overflow:hidden}
+body.player-workspace #playerView>.intro{display:none}
+body.player-workspace #playerView .playergrid{position:relative;display:block;height:100%;min-height:0;margin:0;padding:0;overflow:hidden}
+body.player-workspace #playerView #playerPanel{display:flex;flex-direction:column;height:100%;min-height:0;width:100%;margin:0;padding:0;border:0;border-radius:0;box-shadow:none}
+body.player-workspace #playerView .playhead{flex:none;gap:6px 12px;padding:7px 10px;justify-content:space-between;align-items:center}
+body.player-workspace #playerView .player-heading{flex:1 1 180px;min-width:0;max-width:100%}
+body.player-workspace #scoreTitle{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+body.player-workspace .media-mini{font-size:11px;line-height:1.25;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.player-workspace #playerView .score-region{display:flex;flex:1;min-width:0;min-height:0;overflow:hidden}
+body.player-workspace #playerView .scoreview{flex:1;width:100%;min-width:0;height:auto;min-height:0;padding:8px;overscroll-behavior:contain}
+body.player-workspace #playerView .transport{flex:none;position:static;margin:0;padding:4px 9px 6px;min-width:0}
+body.player-workspace #fullSyncToggle{display:inline-flex;align-items:center;justify-content:center}
+body.player-workspace #fullSyncToggle[aria-expanded=true]{color:var(--accent);background:#3c341c;border-color:#8a7328}
+body.player-workspace #playerView #syncSide{display:none}
+body.player-workspace.sync-drawer-open #playerView #syncSide{display:block;position:absolute;top:var(--sync-drawer-top,58px);bottom:var(--sync-drawer-bottom,72px);right:6px;width:min(325px,calc(100% - 12px));max-height:none;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;background:#1c2228;box-shadow:0 8px 24px #000a;border:1px solid var(--line);border-radius:10px;z-index:15;padding:0;margin:0}
+body.player-workspace.sync-drawer-open #syncSide>.panel{padding:14px;margin:0;border:0;box-shadow:none;background:transparent}
+body.player-workspace.sync-drawer-open #syncSide>.panel:nth-child(n+2){display:none}
+body.player-workspace.sync-drawer-open #closeFullSync{display:inline-flex;align-items:center;justify-content:center;padding:4px 9px;font-size:18px;line-height:1.1}
+@media(max-width:650px){
+ body.player-workspace:not(.fullscore) .shell{display:flex;flex-direction:column}
+ body.player-workspace:not(.fullscore) .side{flex:none;position:static}
+ body.player-workspace:not(.fullscore) .main{flex:1;height:auto}
+ body.player-workspace #playerView .playhead{padding:5px 7px}
+ body.player-workspace #playerView .zoomctrl{flex-wrap:wrap;min-width:0}
+ body.player-workspace #playerView .transport{padding:4px 6px 5px}
+}
+@media(max-height:440px){
+ body.player-workspace #playerView{overflow:auto}
+ body.player-workspace #playerView .playergrid{min-height:300px}
+}
+/* Two-pass cursor editor; the saved line sync overlay is independent. */
+.cursor-plan-row{grid-template-columns:minmax(0,1fr) auto auto auto auto}
+.cursor-plan-row>button:first-child{text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cursor-plan-row.selected{outline:1px solid #facc15;border-radius:5px}
+#cursorSelectedFields{display:grid;gap:6px;margin-top:10px;grid-template-columns:repeat(3,minmax(0,1fr))}
+#cursorSelectedFields input{width:100%;min-width:0}
+#cursorPassTools .actions{gap:5px}
+.pdf-cursor-draft.pending{background:#a3a3a3}
+.pdf-cursor-draft.pending::after{background:#a3a3a3}
+.pdf-cursor-draft.selected{outline:3px solid #fff;background:#facc15;z-index:6}
+.pdf-cursor-draft.selected::after{background:#facc15}
