@@ -291,8 +291,8 @@ nav button:disabled{opacity:.5}
 .scoreview.score-dark{background:#1b1c1e}
 .score-dark .pdfsheet{background:#1b1c1e;box-shadow:0 5px 14px #0004}
 .score-dark .pdfsheet.loading::before{background:#1b1c1e;color:#bfc1c5}
-.pdf-playback-cursor{position:absolute;left:clamp(5px,2.5%,24px);width:10px;height:10px;border-radius:50%;transform:translateY(-50%);background:#facc15;border:1px solid #5d4d21;box-shadow:0 0 0 2px #facc1530;z-index:4;pointer-events:none}
-.pdf-playback-cursor::after{content:"";position:absolute;left:8px;top:1px;border-top:3px solid transparent;border-bottom:3px solid transparent;border-left:5px solid #facc15}
+.pdf-playback-cursor{position:absolute;width:13px;height:13px;border-radius:50%;transform:translate(-50%,-50%);background:#facc1580;border:2px solid #eab308;box-shadow:0 0 0 2px #11141855;z-index:4;pointer-events:none}
+
 .zoomctrl #scoreCursorBtn.pressed:not(:disabled){background:#3c341c;color:#facc15;border-color:#8a7328}
 /* Current title doubles as a compact, keyboard-accessible synced-track picker. */
 .transport-track{position:relative;overflow:visible}
@@ -304,3 +304,40 @@ nav button:disabled{opacity:.5}
 #playerSearchResults li small{display:block;font-size:11px;color:var(--muted);overflow-wrap:anywhere;margin-top:3px}
 .sr-only-player{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 @media(max-width:1050px){.transport-track #playerSearchResults{width:100%}.transport-track #transportTitle{min-height:30px}}
+
+/* A docked player is a regular workspace page. Keep its player controls and
+   score visible in the available workspace, including on narrower laptops. */
+body:not(.fullscore) .mainwrap.player-active{max-width:none;padding:16px 20px 30px}
+body:not(.fullscore) #playerView .intro{margin-bottom:12px}
+body:not(.fullscore) #playerView .intro h1{font-size:clamp(19px,2vw,28px);margin:3px 0}
+body:not(.fullscore) #playerView .beta-status{margin-bottom:12px}
+body:not(.fullscore) #playerView .playergrid:has(>#syncSide[hidden]){grid-template-columns:minmax(0,1fr)}
+body:not(.fullscore) #playerView .scoreview{height:clamp(230px,calc(100dvh - 380px),900px)}
+@media(max-width:1050px){body:not(.fullscore) #playerView .scoreview{height:clamp(235px,calc(100dvh - 420px),760px)}}
+@media(max-width:650px){body:not(.fullscore) .mainwrap.player-active{padding:12px 8px 30px}}
+.bulk-sync-picker{margin:10px 0}
+.bulk-sync-picker-panel{border:1px solid #343840;border-radius:8px;padding:10px;margin-top:7px}
+.bulk-sync-picker-panel input{width:100%;box-sizing:border-box}
+.bulk-sync-picker-results{max-height:24vh;overflow:auto;display:grid;gap:5px}
+.bulk-sync-picker-result{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid #343840;padding:5px}
+.bulk-sync-picker-result b{font-size:13px;overflow-wrap:anywhere}
+.bulk-sync-picker-result button{flex-shrink:0}
+.bulk-sync-row .manual-track-label{color:#f7d54b}
+
+.cursor-panel{border-top:1px solid var(--line);margin-top:15px;padding-top:12px}
+.cursor-panel .panelhead{gap:6px}.cursor-panel h3{margin:0;font-size:14px}
+.cursor-point-row{display:grid;grid-template-columns:1fr auto auto;gap:5px;align-items:center;margin:5px 0;font-size:12px}
+.cursor-point-row button{padding:5px 8px;font-size:12px}
+#cursorPointList{max-height:230px;overflow:auto;margin-top:7px}
+.cursor-editing .pdfsheet{cursor:crosshair}
+.pdf-cursor-draft{position:absolute;z-index:5;width:9px;height:9px;border-radius:50%;background:#facc15;outline:1px solid #111418;transform:translate(-50%,-50%);pointer-events:none}
+.pdf-cursor-draft::after{content:attr(data-point);position:absolute;bottom:8px;left:4px;color:#111418;font-size:9px;font-weight:700;background:#facc15;padding:0 3px;border-radius:2px}
+/* Keep the ordinary workspace transport above the fold on laptop/desktop. */
+@media(min-width:1051px){
+ body:not(.fullscore) #playerView .scoreview{height:clamp(220px,calc(100dvh - 460px),900px)}
+ body:not(.fullscore) #playerView .player-side{max-height:calc(100dvh - 245px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+}
+@media(min-width:1051px) and (max-width:1450px){
+ body:not(.fullscore) #playerView .scoreview{height:clamp(220px,calc(100dvh - 500px),800px)}
+}
+@media(min-width:1051px){body:not(.fullscore) #playerView .transport-main{grid-template-columns:minmax(150px,1fr) minmax(0,2.5fr)}}

@@ -1,4 +1,4 @@
-import {sourceMapping} from './beta-bulk-sync.mjs?v=20261231-14';
+import {sourceMapping} from './beta-bulk-sync.mjs?v=20261231-18';
 export function syncedTracks(catalogue,entries,query=''){
  const words=String(query).normalize('NFKC').toLowerCase().trim().split(/\s+/).filter(Boolean);
  return (catalogue.audio||[]).flatMap(track=>{
