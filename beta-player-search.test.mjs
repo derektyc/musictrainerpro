@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {syncedTracks} from './beta-player-search.mjs';
+const pdf={id:'p',name:'Score',kind:'pdf'};
+const pro={id:'1',kind:'audio',name:'Example Full',folder:'Guitar'};
+const legacy={id:'2',kind:'audio',name:'Example backing',folder:'Drums',linkedPdf:'p',legacy:{markers:[{time:1,page:1,progress:0}]}};
+const notSynced={id:'3',kind:'audio',name:'Unmapped',linkedPdf:'p'};
+const privatePdf={id:'4',kind:'audio',name:'Missing score'};
+const unauthorized={id:'5',kind:'audio',name:'Unassigned'};
+const catalogue={audio:[pro,legacy,notSynced,privatePdf,unauthorized],byId:new Map([pdf,pro,legacy,notSynced,privatePdf].map(x=>[x.id,x]))};
+const entries={1:{pdfId:'p',markers:[{time:1,page:1,progress:0}]},4:{pdfId:'missing',markers:[{}]},5:{pdfId:'p',markers:[{}]}};
+assert.deepEqual(syncedTracks(catalogue,entries).map(x=>x.track.id),['2','1']);
+assert.equal(syncedTracks(catalogue,entries,'example guitar')[0].track.id,'1');
+assert.equal(syncedTracks(catalogue,entries,'backing drums')[0].track.id,'2');
+assert.equal(syncedTracks(catalogue,entries,'unassigned').length,0);
+assert.equal(syncedTracks(catalogue,entries,'unmapped').length,0);
+assert.equal(syncedTracks(catalogue,{...entries,2:{pdfId:'p',markers:[]}},'backing').length,0);
+console.log('Synced track eligibility and search tests passed');
