@@ -13,7 +13,7 @@ let moved=moveCursorDraftPoint(timed.points,0,2);assert.equal(moved[2].time,null
 
 // Invoke real app functions and key handler with synthetic PDF/audio DOM.
 class E{constructor(){this.children=[];this.style={};this.dataset={};this.attrs={};this.hidden=false;this.disabled=false;this.textContent='';this.classList={add(){},toggle(){}};this.childElementCount=0;}
- setAttribute(k,v){this.attrs[k]=v}append(...items){for(let item of items){item.parent=this;this.children.push(item)}}replaceChildren(){this.children=[]}querySelectorAll(sel){return this.children.filter(e=>e.cls===sel.slice(1))}remove(){if(this.parent)this.parent.children=this.parent.children.filter(e=>e!==this)}
+ setAttribute(k,v){this.attrs[k]=v}append(...items){for(let item of items){item.parent=this;item.parentNode=this;this.children.push(item)}}replaceChildren(){this.children=[]}querySelectorAll(sel){return this.children.filter(e=>e.cls===sel.slice(1))}remove(){if(this.parent)this.parent.children=this.parent.children.filter(e=>e!==this)}
  getBoundingClientRect(){return {left:0,top:0,width:1000,height:1000}}
 }
 const src=fs.readFileSync(new URL('./beta-app.mjs',import.meta.url),'utf8');
@@ -55,7 +55,7 @@ assert(!plan.planSpacedCursorPoint(first.points,null,10).ok);
 assert(!plan.planSpacedCursorPoint(first.points,first.alignment,0).ok);
 assert(!plan.planSpacedCursorPoint(first.points,first.alignment,NaN).ok);
 assert(!plan.planSpacedCursorPoint(first.points,first.alignment,90).ok);
-assert(!plan.planSpacedCursorPoint([...first.points,{time:null,page:1,x:.1,y:.3}],first.alignment,15).ok);
+assert(plan.planSpacedCursorPoint([...first.points,{time:null,page:1,x:.1,y:.3}],first.alignment,15).ok);
 assert(!plan.planSpacedCursorPoint(Array(5000).fill(first.points[0]),first.alignment,10).ok);
 assert(!plan.planSpacedCursorPoint(first.points,{page:2,y:.3},10).ok);
 assert(!plan.planSpacedCursorPoint(first.points,{page:1,y:.7},10).ok);
@@ -70,8 +70,8 @@ rKey();assert.equal(state.cursorDraft.length,base);
 vmctx.addCursorPoint({clientX:800,clientY:400},1);
 assert(!$('cursorSpacingTools').hidden);
 rKey({tagName:'INPUT'});rKey({},true);assert.equal(state.cursorDraft.length,base+1);
-rKey();assert.equal(state.cursorDraft.at(-1).x,.9);assert.equal(state.cursorDraft.at(-1).y,.4);assert.equal(state.cursorDraft.at(-1).time,null);
-rKey();assert.equal(state.cursorDraft.at(-1).x,1);
+rKey();assert.equal(state.cursorDraft.filter(p=>p.page===1&&p.y===.4).at(-1).x,.9);assert.equal(state.cursorDraft.filter(p=>p.page===1&&p.y===.4).at(-1).y,.4);assert.equal(state.cursorDraft.filter(p=>p.page===1&&p.y===.4).at(-1).time,null);
+rKey();assert.equal(state.cursorDraft.filter(p=>p.page===1&&p.y===.4).at(-1).x,1);
 rKey();assert.equal(state.cursorDraft.length,base+3);assert.match(toasts.at(-1),/End of staff row/);
 state.cursorAlignment=null;
 rKey();assert.equal(state.cursorDraft.length,base+3);assert.match(toasts.at(-1),/Set new alignment/);
@@ -81,3 +81,20 @@ assert.equal(state.cursorDraft.at(-1).time,null);
 vmctx.setCursorPass('timing');assert($('cursorSpacingTools').hidden);rKey();assert.equal(state.cursorDraft.length,base+5);
 assert.deepEqual(state.cursorPoints,saved);assert.deepEqual(state.markers,markers);
 console.log('PASS: spacing geometry, bounds, duplicate protection, placement-only R with input/repeat guard, new row/page and unchanged timing workflow');
+
+// Explicit guide placement + out-of-order insertion among 60 already-timed points.
+const sixty=Array.from({length:60},(_,i)=>({page:1+Math.floor(i/30),y:.2+Math.floor(i%30/10)*.2,x:.1+(i%10)*.08,time:1+i}));
+let ins=plan.planCursorPoint(sixty,{page:1,y:.21,x:.22},{page:1,y:.2,start:.1,end:.9});
+assert(ins.ok);assert.equal(ins.index,2);assert.equal(ins.points[2].time,null);assert.deepEqual(ins.points.filter(p=>p.time!==null),sixty);
+const recorded=plan.setCursorDraftTime(ins.points,2,2.5,100);assert(recorded.ok);assert.deepEqual(recorded.points.filter((_,i)=>i!==2),sixty);
+const adj=plan.moveCursorGeometry(recorded.points,2,{x:.23});assert(adj.ok);assert.equal(adj.points[2].time,2.5);assert.deepEqual(adj.points.filter((_,i)=>i!==2),sixty);
+const crossed=plan.moveCursorGeometry(recorded.points,2,{x:.29});assert(crossed.ok);assert.equal(crossed.index,3);assert.equal(crossed.points[3].time,null);assert.deepEqual(crossed.points.filter((_,i)=>i!==3),sixty);
+const guide=plan.makeCursorGuide({page:2,x:.1,y:.42},{page:2,x:.8,y:.47});assert.deepEqual(guide,{page:2,y:.42,start:.1,end:.8});assert.equal(plan.cursorGuideAt([guide],{page:2,x:.4,y:.44}),guide);assert.equal(plan.cursorGuideAt([guide],{page:2,x:.9,y:.44}),null);
+assert.equal(plan.makeCursorGuide({page:1,x:.1,y:.4},{page:2,x:.8,y:.4}),null);
+assert(!plan.planSpacedCursorPoint([{page:2,y:.42,x:.75,time:null}],guide,10).ok);
+vmctx.setCursorPass('placement');state.cursorDraft=structuredClone(sixty);state.cursorGuides=[];state.cursorAlignment=null;
+vmctx.startCursorGuide();vmctx.addCursorPoint({clientX:100,clientY:200},1);vmctx.addCursorPoint({clientX:900,clientY:230},1);
+assert.equal(state.cursorDraft.length,60);assert.equal(state.cursorGuides[0].y,.2);
+vmctx.previewCursorPoint({clientX:220,clientY:220},1);assert(state.pages.get(1).div.children.some(e=>e.cls==='pdf-cursor-preview'&&e.style.top==='20%'));
+vmctx.addCursorPoint({clientX:220,clientY:220},1);assert.equal(state.cursorDraft.length,61);assert.equal(state.cursorSelected,2);assert.equal(state.cursorDraft[2].y,.2);assert.deepEqual(state.cursorDraft.filter(p=>p.time!==null),sixty);
+console.log('PASS: explicit guide, hover preview, missing point insertion after 60 saved points, isolated geometry/time edits, T-order preserved');

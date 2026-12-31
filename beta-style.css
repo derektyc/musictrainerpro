@@ -407,3 +407,10 @@ body.player-workspace.sync-drawer-open #closeFullSync{display:inline-flex;align-
 .transport .cursor-start-marker:focus-visible{outline:2px solid #a5f3fc;outline-offset:1px}
 .cursor-offset-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;font-size:11px;color:#a5f3fc;flex-wrap:wrap;padding:2px 0}
 .cursor-offset-actions button{min-height:22px;font-size:11px;padding:2px 7px}
+
+/* Cursor placement tools are visible only while editing the score. */
+.pdf-cursor-guide{position:absolute;height:2px;background:#00bcd4;opacity:.8;z-index:4;pointer-events:none;transform:translateY(-50%)}
+.pdf-cursor-guide::before,.pdf-cursor-guide::after{content:"";position:absolute;top:-4px;width:2px;height:10px;background:#00bcd4}
+.pdf-cursor-guide::before{left:0}.pdf-cursor-guide::after{right:0}
+.pdf-cursor-preview{position:absolute;width:11px;height:11px;background:#22d3ee;border:1px solid #164e63;border-radius:50%;z-index:8;pointer-events:none;transform:translate(-50%,-50%);opacity:.7;box-shadow:0 0 0 3px #67e8f94a}
+.cursor-editing .pdf-cursor-draft{pointer-events:auto;cursor:ew-resize;touch-action:none}
