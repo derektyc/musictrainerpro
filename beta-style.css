@@ -244,3 +244,8 @@ nav button:disabled{opacity:.5}
 .bulk-sync-row b{overflow-wrap:anywhere;font-size:13px}
 .bulk-sync-row .tiny{overflow-wrap:anywhere}
 @media(max-width:650px){.bulk-sync-row{grid-template-columns:auto minmax(100px,1fr) 84px}.bulk-sync-row>.tiny:last-child{grid-column:2/-1}}
+.bulk-sync-master{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:10px;border:1px solid #776322;border-radius:8px;background:#242119}
+.bulk-sync-master .tiny{color:#f7d54b}
+.bulk-sync-row{grid-template-columns:auto minmax(110px,1fr) 84px minmax(90px,130px) auto}
+.bulk-sync-row button{font-size:12px;padding:7px 10px}
+@media(max-width:650px){.bulk-sync-row{grid-template-columns:auto minmax(80px,1fr) 80px}.bulk-sync-row>.tiny:last-of-type{grid-column:2/3}.bulk-sync-row button{grid-column:3}}
