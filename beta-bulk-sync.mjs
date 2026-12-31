@@ -1,4 +1,4 @@
-import {shiftCursorPoints} from './beta-cursor.mjs?v=20261231-18';
+import {shiftCursorPoints,normaliseCursorPoints,cursorReuseOffset} from './beta-cursor.mjs?v=20261231-23';
 import {songIdentity,audioFeatures,estimateOffset,shiftMapping} from './beta-sync-reuse.mjs?v=20261231-18';
 import {normaliseMarkers,buildCatalogue} from './beta-core.mjs?v=20261229-1';
 const folderKey=f=>String(f?.folder||'').normalize('NFKC').trim().toLowerCase().replace(/\s*\/\s*/g,'/');
@@ -41,6 +41,17 @@ export function proposeMapping(source,target,cfg,offset,knownDuration,confidence
  const cursor=cfg.cursorPoints?shiftCursorPoints(cfg.cursorPoints,offset,duration):null;if(cursor&&!cursor.ok)throw Error('Cursor point(s) would fall outside target audio. Review the delay.');
  return {pdfId:cfg.pdfId,markers:adjusted.markers,...(cursor?{cursorPoints:cursor.points}:{}),startPage:adjusted.startPage,endPage:adjusted.endPage,startTime:adjusted.startTime,endTime:adjusted.endTime,updatedAt:new Date().toISOString(),derivedFrom:{sourceTrackId:source.id,sourceName:source.name,offsetSeconds:offset,method:confidence!==null?'audio-onset-alignment':'manual-offset',confidence}};
 }
+// Cursor-only copies must never overwrite a target's scroll-sync mapping.
+export function proposeCursorCopy(sourceCfg,targetCfg,offset,knownDuration){
+ if(!sourceCfg?.pdfId||targetCfg?.pdfId!==sourceCfg.pdfId||!targetCfg.markers?.length)throw Error('Target needs saved sync for the same PDF.');
+ if(!Number.isFinite(offset)||Math.abs(offset)>600)throw Error('Enter a valid delay between -600 and +600 seconds.');
+ const original=normaliseCursorPoints(sourceCfg.cursorPoints);
+ if(!original.length)throw Error('Master has no saved cursor points.');
+ const end=Number(knownDuration)>0?Number(knownDuration):Number(targetCfg.endTime)>0?Number(targetCfg.endTime):Infinity;
+ const result=shiftCursorPoints(original,offset,end);
+ if(!result.ok)throw Error('Cursor point(s) would fall outside target audio. Review the delay.');
+ return {...targetCfg,cursorPoints:result.points};
+}
 export async function decodeFeatures(blob,signal){
  if(signal?.aborted)throw Error('Cancelled');
  if(!blob||blob.size>80*1024*1024)throw Error('Track is too large for automatic analysis. Enter a delay manually.');
@@ -62,14 +73,23 @@ export function createBulkSync({state,authClient,fetchMedia,showDialog,closeDial
   if(state.role!=='director'||!authClient.session)return;
   if(active?.saving){toast('A bulk sync save is already in progress.');return}
   active?.controller.abort();
-  const unique=[...new Map(tracks.map(t=>[t.id,t])).values()];
+  const cursorOnly=!!options.cursorOnly;
+  const initial=cursorOnly&&tracks.length===1?[...tracks,...matchingVersions(tracks[0],state.catalogue)]:tracks;
+  const unique=[...new Map(initial.map(t=>[t.id,t])).values()];
+  function mapping(track,catalogue=state.catalogue,entries=state.pro.entries){return sourceMapping(track,catalogue,entries)}
+  function targetProblem(source,target,cfg,catalogue,entries,manual){
+   const issue=eligibleTarget(source,target,cfg,catalogue,entries,{manual:manual||cursorOnly});
+   if(issue)return issue;
+   if(cursorOnly&&((entries?.[target.id]?.pdfId===cfg.pdfId&&Array.isArray(entries[target.id].markers)&&!entries[target.id].markers.length)||mapping(target,catalogue,entries)?.pdfId!==cfg.pdfId))return 'Save scroll sync for the same PDF first';
+   return '';
+  }
   if(!unique.length){if(!options.afterSave)toast('Select a synced audio track first.');return}
   if(unique.length>40){toast('Select at most 40 matching audio versions per batch.');return}
-  let sources=unique.map(t=>({track:t,cfg:sourceMapping(t,state.catalogue,state.pro.entries)})).filter(x=>x.cfg).sort((a,b)=>Number(songIdentity(b.track).version==='full')-Number(songIdentity(a.track).version==='full')||Number(!!a.cfg.derivedFrom)-Number(!!b.cfg.derivedFrom));
-  if(!sources.length){toast('No selected version has saved sync markers yet. Sync one full track first.');return}
-  const master=E('select');master.setAttribute('aria-label','Master synced track');for(const x of sources)master.append(new Option(x.track.name+' · '+x.cfg.markers.length+' markers',x.track.id));
-  if(options.masterId&&sources.some(x=>x.track.id===options.masterId))master.value=options.masterId;
- const info=E('p',options.afterSave?'Master sync saved. Review the other versions below; automatic count-in detection starts now. Save one or all ready versions without reopening the player.':'Choose an already-synced master. Full-to-full mappings default to zero delay; backing tracks require detected or manually entered delays.','note');
+  let sources=unique.map(t=>({track:t,cfg:sourceMapping(t,state.catalogue,state.pro.entries)})).filter(x=>x.cfg&&(!cursorOnly||normaliseCursorPoints(x.cfg.cursorPoints).length)).sort((a,b)=>Number(songIdentity(b.track).version==='full')-Number(songIdentity(a.track).version==='full')||Number(!!a.cfg.derivedFrom)-Number(!!b.cfg.derivedFrom));
+  if(!sources.length){toast(cursorOnly?'Select a track with saved cursor points first.':'No selected version has saved sync markers yet. Sync one full track first.');return}
+  const master=E('select');master.setAttribute('aria-label','Master synced track');for(const x of sources)master.append(new Option(x.track.name+' · '+(cursorOnly?normaliseCursorPoints(x.cfg.cursorPoints).length+' cursor points':x.cfg.markers.length+' markers'),x.track.id));
+  if(options.masterId&&sources.some(x=>x.track.id===options.masterId))master.value=options.masterId;else if(cursorOnly&&tracks.length===1&&sources.some(x=>x.track.id===tracks[0].id))master.value=tracks[0].id;
+ const info=E('p',cursorOnly?'Choose a master with saved cursor points, then select target tracks. Existing scroll sync is preserved. Matched timing offsets are suggested automatically; review or enter the delay for each track.':options.afterSave?'Master sync saved. Review the other versions below; automatic count-in detection starts now. Save one or all ready versions without reopening the player.':'Choose an already-synced master. Full-to-full mappings default to zero delay; backing tracks require detected or manually entered delays.','note');
   const summary=E('p','','tiny');summary.setAttribute('role','status');const rowsBox=E('div',null,'bulk-sync-rows');const actions=E('div',null,'actions');
   let analyse=B('Detect backing-track delays',()=>detect(),'secondary'),apply=B('Save All Ready',()=>save(),'primary'),cancelBtn=B('Cancel',()=>cancel());actions.append(analyse,apply,cancelBtn);
   const ctx={controller:new AbortController(),saving:false,analysing:false,rows:[],account:state.account,manualIds:new Set()};active=ctx;
@@ -83,15 +103,15 @@ export function createBulkSync({state,authClient,fetchMedia,showDialog,closeDial
    resultStatus.textContent=unique.length>=40?'Batch limit reached (40 tracks).':total===0?'No additional tracks match.':total>tracks.length?'Showing '+tracks.length+' of '+total+' matches. Type more to narrow the search.':total+' matching audio track(s)';
    if(unique.length>=40)return;
    for(const t of tracks){
-    const problem=eligibleTarget(ctx.source,t,ctx.cfg,state.catalogue,state.pro.entries,{manual:true});
+    const problem=targetProblem(ctx.source,t,ctx.cfg,state.catalogue,state.pro.entries,true);
     const row=E('div',null,'bulk-sync-picker-result'),label=E('div');label.append(E('b',t.name),E('div',(t.folder||'Root')+(problem?' · '+problem+' — unavailable':''),'tiny'));
-    const add=B('Add',()=>{if(!current()||ctx.saving||ctx.analysing||unique.length>=40||unique.some(x=>x.id===t.id))return;const authorised=state.catalogue.byId.get(t.id);if(!authorised||eligibleTarget(ctx.source,authorised,ctx.cfg,state.catalogue,state.pro.entries,{manual:true}))return;unique.push(authorised);ctx.manualIds.add(t.id);appendTrack(authorised);refreshPicker();update()});
+    const add=B('Add',()=>{if(!current()||ctx.saving||ctx.analysing||unique.length>=40||unique.some(x=>x.id===t.id))return;const authorised=state.catalogue.byId.get(t.id);if(!authorised||targetProblem(ctx.source,authorised,ctx.cfg,state.catalogue,state.pro.entries,true))return;unique.push(authorised);ctx.manualIds.add(t.id);appendTrack(authorised);refreshPicker();update()});
     add.disabled=!!problem||ctx.saving||ctx.analysing;add.setAttribute('aria-label','Add '+t.name);
     row.append(label,add);results.append(row);
    }
   }
   search.oninput=refreshPicker;
-  const needsDelay=(track)=>ctx.manualIds.has(track.id)||initialOffset(ctx.source,track)===null;
+  const needsDelay=(track)=>cursorOnly||ctx.manualIds.has(track.id)||initialOffset(ctx.source,track)===null;
   function current(){return active===ctx&&!ctx.controller.signal.aborted&&state.role==='director'&&authClient.session&&state.account===ctx.account&&rowsBox.isConnected}
   function update(){let chosen=ctx.rows.filter(r=>r.check.checked&&!r.check.disabled),ready=chosen.filter(r=>r.input.value.trim()!==''&&r.input.validity.valid);
    summary.textContent=chosen.length+' selected · '+ready.length+' ready · '+ctx.rows.filter(r=>r.saved).length+' saved';
@@ -102,16 +122,16 @@ export function createBulkSync({state,authClient,fetchMedia,showDialog,closeDial
   function setup(){
    if(active!==ctx||ctx.saving)return;ctx.controller.abort();ctx.controller=new AbortController();ctx.analysing=false;
    const selected=sources.find(x=>x.track.id===master.value);ctx.source=selected.track;ctx.cfg=structuredClone(selected.cfg);ctx.sourceRevision=structuredClone(state.pro.entries[ctx.source.id]||null);ctx.rows=[];rowsBox.replaceChildren();
-   const masterRow=E('div',null,'bulk-sync-master');masterRow.append(E('b',ctx.source.name),E('span','Master · Synced ✓ · '+ctx.cfg.markers.length+' markers','tiny'));rowsBox.append(masterRow);
+   const masterRow=E('div',null,'bulk-sync-master');masterRow.append(E('b',ctx.source.name),E('span','Master · Synced ✓ · '+(cursorOnly?normaliseCursorPoints(ctx.cfg.cursorPoints).length+' cursor points':ctx.cfg.markers.length+' markers'),'tiny'));rowsBox.append(masterRow);
    for(const track of unique)appendTrack(track);update();
   }
-  function appendTrack(track){if(track.id===ctx.source.id)return;const manual=ctx.manualIds.has(track.id),problem=eligibleTarget(ctx.source,track,ctx.cfg,state.catalogue,state.pro.entries,{manual}),existing=sourceMapping(track,state.catalogue,state.pro.entries),d=manual?null:initialOffset(ctx.source,track);
-    const row=E('div',null,'bulk-sync-row'),check=E('input');check.type='checkbox';check.setAttribute('aria-label','Include '+track.name);check.disabled=!!problem;check.checked=!problem&&!existing;
-    const detail=E('div'),detailStatus=E('div',problem||(existing?'Synced ✓ · select explicitly to replace':'Not yet synced'),'tiny');detail.append(E('b',track.name),detailStatus);if(manual)detail.append(E('div','Manually added · '+(track.folder||'Root'),'tiny manual-track-label'));
-    const input=E('input');input.type='number';input.step='.05';input.min='-600';input.max='600';input.placeholder='Delay (s)';input.setAttribute('aria-label','Delay seconds for '+track.name);input.value=d===null?'':String(d);input.disabled=!!problem;
+  function appendTrack(track){if(track.id===ctx.source.id)return;const manual=ctx.manualIds.has(track.id),problem=targetProblem(ctx.source,track,ctx.cfg,state.catalogue,state.pro.entries,manual),existing=sourceMapping(track,state.catalogue,state.pro.entries),d=cursorOnly?cursorReuseOffset(ctx.source,ctx.cfg,track,existing):manual?null:initialOffset(ctx.source,track),hasCursor=!!normaliseCursorPoints(existing?.cursorPoints).length;
+    const row=E('div',null,'bulk-sync-row'),check=E('input');check.type='checkbox';check.setAttribute('aria-label','Include '+track.name);check.disabled=!!problem;check.checked=!problem&&(cursorOnly?!hasCursor:!existing);
+    const detail=E('div'),detailStatus=E('div',problem||(cursorOnly?(hasCursor?'Cursor saved ✓ · select explicitly to replace':'Scroll synced ✓ · no cursor'):existing?'Synced ✓ · select explicitly to replace':'Not yet synced'),'tiny');detail.append(E('b',track.name),detailStatus);if(manual)detail.append(E('div','Manually added · '+(track.folder||'Root'),'tiny manual-track-label'));
+    const input=E('input');input.type='number';input.step=cursorOnly?'any':'.05';input.min='-600';input.max='600';input.placeholder='Delay (s)';input.setAttribute('aria-label','Delay seconds for '+track.name);input.value=d===null?'':String(d);input.disabled=!!problem;
     const oldOffset=existing?.derivedFrom?.sourceTrackId===ctx.source.id&&Number.isFinite(existing?.derivedFrom?.offsetSeconds)?existing.derivedFrom.offsetSeconds:null;
     const savedLabel=existing?'Synced ✓'+(oldOffset!==null?' · delay '+(oldOffset>=0?'+':'')+oldOffset.toFixed(2)+'s':' · start '+Number(existing.startTime||0).toFixed(2)+'s'):'';
-    const label=E('div',problem?'Unavailable':existing?savedLabel:d===0?'Full version · 0s':'Needs delay','tiny');if(oldOffset!==null)input.value=String(oldOffset);const saveBtn=B('Save',()=>save(r),'primary');saveBtn.setAttribute('aria-label','Save sync for '+track.name);let r={track,check,input,label,detailStatus,saveBtn,problem,existing,expected:structuredClone(state.pro.entries[track.id]||null),duration:null,estimate:null,saved:false};
+    const label=E('div',problem?'Unavailable':cursorOnly?(d===null?'Needs delay':(d>=0?'+':'')+d.toFixed(2)+'s · existing sync'):existing?savedLabel:d===0?'Full version · 0s':'Needs delay','tiny');if(!cursorOnly&&oldOffset!==null)input.value=String(oldOffset);const saveBtn=B('Save',()=>save(r),'primary');saveBtn.setAttribute('aria-label',(cursorOnly?'Save cursor for ':'Save sync for ')+track.name);let r={track,check,input,label,detailStatus,saveBtn,problem,existing,expected:structuredClone(state.pro.entries[track.id]||null),duration:null,estimate:null,saved:false};
     check.onchange=()=>update();input.oninput=()=>{r.estimate=null;label.textContent='Manual delay — review timing';update()};row.append(check,detail,input,label,saveBtn);rowsBox.append(row);ctx.rows.push(r);
   }
   async function detect(){
@@ -130,10 +150,10 @@ export function createBulkSync({state,authClient,fetchMedia,showDialog,closeDial
   }
   async function save(single=null){
    if(!current()||ctx.analysing||ctx.saving)return;let selected=ctx.rows.filter(r=>(!single||single===r)&&r.check.checked&&!r.check.disabled&&r.input.value.trim()!==''&&r.input.validity.valid);if(!selected.length)return;
-   let plans=[];try{for(const r of selected){if(r.input.value.trim()===''||!r.input.validity.valid)throw Error('Enter a valid delay for '+r.track.name);const offset=Number(r.input.value);plans.push({r,entry:proposeMapping(ctx.source,r.track,ctx.cfg,offset,r.duration,r.estimate?.ok&&Math.abs(r.estimate.offset-offset)<.025?r.estimate.confidence:null)});}}
+   let plans=[];try{for(const r of selected){if(r.input.value.trim()===''||!r.input.validity.valid)throw Error('Enter a valid delay for '+r.track.name);const offset=Number(r.input.value);plans.push({r,entry:cursorOnly?proposeCursorCopy(ctx.cfg,r.existing,offset,r.duration):proposeMapping(ctx.source,r.track,ctx.cfg,offset,r.duration,r.estimate?.ok&&Math.abs(r.estimate.offset-offset)<.025?r.estimate.confidence:null)});}}
    catch(e){toast(e.message);return}
-   const replacing=selected.filter(r=>r.existing).length;
-   if((!single||replacing)&&!confirm('Save sync for '+selected.length+' ready version(s)? '+(replacing?replacing+' existing mapping(s) will be replaced. ':'')+'The master and original files remain unchanged.'))return;
+   const replacing=selected.filter(r=>cursorOnly?normaliseCursorPoints(r.existing?.cursorPoints).length:r.existing).length;
+   if((!single||replacing)&&!confirm((cursorOnly?'Copy cursor to ':'Save sync for ')+selected.length+' ready version(s)? '+(replacing?replacing+' existing '+(cursorOnly?'cursor':'sync')+' mapping(s) will be replaced. ':'')+(cursorOnly?'All scroll sync lines remain unchanged.':'The master and original files remain unchanged.')))return;
    ctx.saving=true;for(const r of ctx.rows){r.check.disabled=true;r.input.disabled=true}update();
    try{
     // Always reread the source and targets before committing; the server also
@@ -142,16 +162,16 @@ export function createBulkSync({state,authClient,fetchMedia,showDialog,closeDial
     if(!current())return;
     let saved=0;for(const {r,entry} of plans){
      if(!current())break;
-     const freshTarget=freshCatalogue.byId.get(r.track.id);if(!freshTarget||eligibleTarget(freshSource,freshTarget,ctx.cfg,freshCatalogue,fresh.pro?.entries,{manual:ctx.manualIds.has(r.track.id)})||!sameValue(fresh.pro?.entries?.[r.track.id],r.expected)||!sameValue(sourceMapping(freshTarget,freshCatalogue,fresh.pro?.entries),r.existing)){r.label.textContent='Changed elsewhere — skipped';continue}
+     const freshTarget=freshCatalogue.byId.get(r.track.id);if(!freshTarget||targetProblem(freshSource,freshTarget,ctx.cfg,freshCatalogue,fresh.pro?.entries,ctx.manualIds.has(r.track.id))||!sameValue(fresh.pro?.entries?.[r.track.id],r.expected)||!sameValue(sourceMapping(freshTarget,freshCatalogue,fresh.pro?.entries),r.existing)){r.label.textContent='Changed elsewhere — skipped';continue}
      summary.textContent='Saving '+(saved+1)+' / '+plans.length+'…';
-     try{state.pro=await authClient.sync(r.track.id,entry,r.expected);r.label.textContent='Saved ✓ · delay '+(entry.derivedFrom.offsetSeconds>=0?'+':'')+entry.derivedFrom.offsetSeconds.toFixed(2)+'s';r.detailStatus.textContent='Synced ✓';r.saved=true;r.check.checked=false;saved++;}
+     try{state.pro=await authClient.sync(r.track.id,entry,r.expected);if(cursorOnly&&!sameValue(state.pro.entries?.[r.track.id]?.cursorPoints,entry.cursorPoints))throw Error('Cursor points not confirmed');const offset=cursorOnly?Number(r.input.value):entry.derivedFrom.offsetSeconds;r.label.textContent='Saved ✓ · delay '+(offset>=0?'+':'')+offset.toFixed(2)+'s';r.detailStatus.textContent=cursorOnly?'Cursor saved ✓':'Synced ✓';r.saved=true;r.check.checked=false;saved++;}
      catch(e){r.label.textContent='Not saved — '+e.message;if(!authClient.session)break;}
     }
-    refreshCounts();renderLibrary();toast('Bulk Sync: '+saved+' of '+plans.length+' mappings saved.');
+    refreshCounts();renderLibrary();toast((cursorOnly?'Bulk Copy Cursor: ':'Bulk Sync: ')+saved+' of '+plans.length+' mappings saved.');
    }catch(e){toast(e.message);summary.textContent=e.message}
    finally{if(active===ctx){ctx.saving=false;for(const r of ctx.rows){r.check.disabled=!!r.problem||r.saved;r.input.disabled=!!r.problem||r.saved}update();cancelBtn.textContent='Close'}}
   }
-  master.onchange=setup;showDialog(options.afterSave?'Sync saved · matching versions':'Bulk Sync · review versions',[info,master,picker,rowsBox,summary,actions],false);setup();if(options.afterSave&&ctx.rows.some(r=>r.check.checked&&!r.problem&&needsDelay(r.track)))detect();
+  master.onchange=setup;showDialog(cursorOnly?'Bulk Copy Cursor · review versions':options.afterSave?'Sync saved · matching versions':'Bulk Sync · review versions',[info,master,picker,rowsBox,summary,actions],false);setup();if(options.afterSave&&ctx.rows.some(r=>r.check.checked&&!r.problem&&needsDelay(r.track)))detect();
  }
  return {open,cancel,reviewAfterSave:(master,tracks)=>open([master,...tracks],{masterId:master.id,afterSave:true})};
 }
