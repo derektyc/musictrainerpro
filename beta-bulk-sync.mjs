@@ -49,35 +49,40 @@ function initialOffset(master,target){return songIdentity(master).version==='ful
 export function createBulkSync({state,authClient,fetchMedia,showDialog,closeDialog,renderLibrary,toast,refreshCounts}){
  let active=null;
  function cancel(force=false){if(active?.saving&&!force)return;active?.controller.abort();active=null;closeDialog();}
- function open(tracks){
+ function open(tracks,options={}){
   if(state.role!=='director'||!authClient.session)return;
   if(active?.saving){toast('A bulk sync save is already in progress.');return}
   active?.controller.abort();
   const unique=[...new Map(tracks.map(t=>[t.id,t])).values()];
-  if(unique.length<2){toast('Select at least two matching audio versions.');return}
+  if(unique.length<2){if(!options.afterSave)toast('Select at least two matching audio versions.');return}
   if(unique.length>40){toast('Select at most 40 matching audio versions per batch.');return}
   let sources=unique.map(t=>({track:t,cfg:sourceMapping(t,state.catalogue,state.pro.entries)})).filter(x=>x.cfg).sort((a,b)=>Number(songIdentity(b.track).version==='full')-Number(songIdentity(a.track).version==='full')||Number(!!a.cfg.derivedFrom)-Number(!!b.cfg.derivedFrom));
   if(!sources.length){toast('No selected version has saved sync markers yet. Sync one full track first.');return}
   const master=E('select');master.setAttribute('aria-label','Master synced track');for(const x of sources)master.append(new Option(x.track.name+' · '+x.cfg.markers.length+' markers',x.track.id));
-  const info=E('p','Choose an already-synced master. Full-to-full mappings default to zero delay; backing tracks require detected or manually entered delays.','note');
+  if(options.masterId&&sources.some(x=>x.track.id===options.masterId))master.value=options.masterId;
+ const info=E('p',options.afterSave?'Master sync saved. Review the other versions below; automatic count-in detection starts now. Save one or all ready versions without reopening the player.':'Choose an already-synced master. Full-to-full mappings default to zero delay; backing tracks require detected or manually entered delays.','note');
   const summary=E('p','','tiny');summary.setAttribute('role','status');const rowsBox=E('div',null,'bulk-sync-rows');const actions=E('div',null,'actions');
-  let analyse=B('Detect backing-track delays',()=>detect(),'secondary'),apply=B('Apply to selected versions',()=>save(),'primary'),cancelBtn=B('Cancel',()=>cancel());actions.append(analyse,apply,cancelBtn);
+  let analyse=B('Detect backing-track delays',()=>detect(),'secondary'),apply=B('Save All Ready',()=>save(),'primary'),cancelBtn=B('Cancel',()=>cancel());actions.append(analyse,apply,cancelBtn);
   const ctx={controller:new AbortController(),saving:false,analysing:false,rows:[],account:state.account};active=ctx;
   function current(){return active===ctx&&!ctx.controller.signal.aborted&&state.role==='director'&&authClient.session&&state.account===ctx.account&&rowsBox.isConnected}
   function update(){let chosen=ctx.rows.filter(r=>r.check.checked&&!r.check.disabled),ready=chosen.filter(r=>r.input.value.trim()!==''&&r.input.validity.valid);
    summary.textContent=chosen.length+' selected · '+ready.length+' ready · '+ctx.rows.filter(r=>r.saved).length+' saved';
-   apply.disabled=!!ctx.saving||!!ctx.analysing||!chosen.length||ready.length!==chosen.length;
+   apply.disabled=!!ctx.saving||!!ctx.analysing||!ready.length;apply.textContent='Save All Ready ('+ready.length+')';
+   for(const r of ctx.rows){r.saveBtn.disabled=ctx.saving||ctx.analysing||r.saved||r.check.disabled||!r.check.checked||r.input.value.trim()===''||!r.input.validity.valid;}
    analyse.disabled=ctx.saving||ctx.analysing||!ctx.rows.some(r=>!r.check.disabled&&r.check.checked&&initialOffset(ctx.source,r.track)===null);master.disabled=ctx.saving||ctx.analysing;cancelBtn.disabled=ctx.saving;
   }
   function setup(){
    if(active!==ctx||ctx.saving)return;ctx.controller.abort();ctx.controller=new AbortController();ctx.analysing=false;
    const selected=sources.find(x=>x.track.id===master.value);ctx.source=selected.track;ctx.cfg=structuredClone(selected.cfg);ctx.sourceRevision=structuredClone(state.pro.entries[ctx.source.id]||null);ctx.rows=[];rowsBox.replaceChildren();
+   const masterRow=E('div',null,'bulk-sync-master');masterRow.append(E('b',ctx.source.name),E('span','Master · Synced ✓ · '+ctx.cfg.markers.length+' markers','tiny'));rowsBox.append(masterRow);
    for(const track of unique){if(track.id===ctx.source.id)continue;const problem=eligibleTarget(ctx.source,track,ctx.cfg,state.catalogue,state.pro.entries),existing=sourceMapping(track,state.catalogue,state.pro.entries),d=initialOffset(ctx.source,track);
     const row=E('div',null,'bulk-sync-row'),check=E('input');check.type='checkbox';check.setAttribute('aria-label','Include '+track.name);check.disabled=!!problem;check.checked=!problem&&!existing;
-    const detail=E('div');detail.append(E('b',track.name),E('div',problem||((existing?'Existing sync; select explicitly to replace.':'Unsynced · ready for review')),'tiny'));
+    const detail=E('div'),detailStatus=E('div',problem||(existing?'Synced ✓ · select explicitly to replace':'Not yet synced'),'tiny');detail.append(E('b',track.name),detailStatus);
     const input=E('input');input.type='number';input.step='.05';input.min='-600';input.max='600';input.placeholder='Delay (s)';input.setAttribute('aria-label','Delay seconds for '+track.name);input.value=d===null?'':String(d);input.disabled=!!problem;
-    const label=E('div',problem?'Unavailable':d===0?'Full version · 0s':'Needs delay','tiny');let r={track,check,input,label,problem,existing,expected:structuredClone(state.pro.entries[track.id]||null),duration:null,estimate:null,saved:false};
-    check.onchange=()=>update();input.oninput=()=>{r.estimate=null;label.textContent='Manual delay — review timing';update()};row.append(check,detail,input,label);rowsBox.append(row);ctx.rows.push(r);
+    const oldOffset=existing?.derivedFrom?.sourceTrackId===ctx.source.id&&Number.isFinite(existing?.derivedFrom?.offsetSeconds)?existing.derivedFrom.offsetSeconds:null;
+    const savedLabel=existing?'Synced ✓'+(oldOffset!==null?' · delay '+(oldOffset>=0?'+':'')+oldOffset.toFixed(2)+'s':' · start '+Number(existing.startTime||0).toFixed(2)+'s'):'';
+    const label=E('div',problem?'Unavailable':existing?savedLabel:d===0?'Full version · 0s':'Needs delay','tiny');if(oldOffset!==null)input.value=String(oldOffset);const saveBtn=B('Save',()=>save(r),'primary');saveBtn.setAttribute('aria-label','Save sync for '+track.name);let r={track,check,input,label,detailStatus,saveBtn,problem,existing,expected:structuredClone(state.pro.entries[track.id]||null),duration:null,estimate:null,saved:false};
+    check.onchange=()=>update();input.oninput=()=>{r.estimate=null;label.textContent='Manual delay — review timing';update()};row.append(check,detail,input,label,saveBtn);rowsBox.append(row);ctx.rows.push(r);
    }update();
   }
   async function detect(){
@@ -94,12 +99,12 @@ export function createBulkSync({state,authClient,fetchMedia,showDialog,closeDial
    }catch(e){if(current())summary.textContent='Automatic detection unavailable: '+e.message}
    finally{if(current()){ctx.analysing=false;for(const r of ctx.rows){r.check.disabled=!!r.problem||r.saved;r.input.disabled=!!r.problem||r.saved}update()}}
   }
-  async function save(){
-   if(!current()||ctx.analysing||ctx.saving)return;let selected=ctx.rows.filter(r=>r.check.checked&&!r.check.disabled);if(!selected.length)return;
+  async function save(single=null){
+   if(!current()||ctx.analysing||ctx.saving)return;let selected=ctx.rows.filter(r=>(!single||single===r)&&r.check.checked&&!r.check.disabled&&r.input.value.trim()!==''&&r.input.validity.valid);if(!selected.length)return;
    let plans=[];try{for(const r of selected){if(r.input.value.trim()===''||!r.input.validity.valid)throw Error('Enter a valid delay for '+r.track.name);const offset=Number(r.input.value);plans.push({r,entry:proposeMapping(ctx.source,r.track,ctx.cfg,offset,r.duration,r.estimate?.ok&&Math.abs(r.estimate.offset-offset)<.025?r.estimate.confidence:null)});}}
    catch(e){toast(e.message);return}
    const replacing=selected.filter(r=>r.existing).length;
-   if(!confirm('Save sync for '+selected.length+' selected version(s)? '+(replacing?replacing+' existing mapping(s) will be replaced. ':'')+'The master and original files remain unchanged.'))return;
+   if((!single||replacing)&&!confirm('Save sync for '+selected.length+' ready version(s)? '+(replacing?replacing+' existing mapping(s) will be replaced. ':'')+'The master and original files remain unchanged.'))return;
    ctx.saving=true;for(const r of ctx.rows){r.check.disabled=true;r.input.disabled=true}update();
    try{
     // Always reread the source and targets before committing; the server also
@@ -110,14 +115,14 @@ export function createBulkSync({state,authClient,fetchMedia,showDialog,closeDial
      if(!current())break;
      const freshTarget=freshCatalogue.byId.get(r.track.id);if(!freshTarget||eligibleTarget(freshSource,freshTarget,ctx.cfg,freshCatalogue,fresh.pro?.entries)||!sameValue(fresh.pro?.entries?.[r.track.id],r.expected)||!sameValue(sourceMapping(freshTarget,freshCatalogue,fresh.pro?.entries),r.existing)){r.label.textContent='Changed elsewhere — skipped';continue}
      summary.textContent='Saving '+(saved+1)+' / '+plans.length+'…';
-     try{state.pro=await authClient.sync(r.track.id,entry,r.expected);r.label.textContent='Saved ✓';r.saved=true;r.check.checked=false;saved++;}
+     try{state.pro=await authClient.sync(r.track.id,entry,r.expected);r.label.textContent='Saved ✓ · delay '+(entry.derivedFrom.offsetSeconds>=0?'+':'')+entry.derivedFrom.offsetSeconds.toFixed(2)+'s';r.detailStatus.textContent='Synced ✓';r.saved=true;r.check.checked=false;saved++;}
      catch(e){r.label.textContent='Not saved — '+e.message;if(!authClient.session)break;}
     }
     refreshCounts();renderLibrary();toast('Bulk Sync: '+saved+' of '+plans.length+' mappings saved.');
    }catch(e){toast(e.message);summary.textContent=e.message}
    finally{if(active===ctx){ctx.saving=false;for(const r of ctx.rows){r.check.disabled=!!r.problem||r.saved;r.input.disabled=!!r.problem||r.saved}update();cancelBtn.textContent='Close'}}
   }
-  master.onchange=setup;showDialog('Bulk Sync · review versions',[info,master,rowsBox,summary,actions],false);setup();
+  master.onchange=setup;showDialog(options.afterSave?'Sync saved · matching versions':'Bulk Sync · review versions',[info,master,rowsBox,summary,actions],false);setup();if(options.afterSave&&ctx.rows.some(r=>r.check.checked&&!r.problem&&initialOffset(ctx.source,r.track)===null))detect();
  }
- return {open,cancel};
+ return {open,cancel,reviewAfterSave:(master,tracks)=>open(tracks,{masterId:master.id,afterSave:true})};
 }
