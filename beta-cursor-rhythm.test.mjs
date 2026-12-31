@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import {calculateRhythmTimes,RHYTHM_VALUES} from './beta-cursor-rhythm.mjs';
+import {validateCursorDraft} from './beta-cursor-plan.mjs';
+const points=Array.from({length:8},(_,i)=>({time:null,page:1,x:.1+i*.1,y:.2}));
+const run=(p=points,options={})=>calculateRhythmTimes(p,{bpm:120,start:0,duration:100,...options});
+let r=run();assert(r.ok);assert.deepEqual(r.points.map(p=>p.time),[0,.5,1,1.5,2,2.5,3,3.5]);assert.equal(r.end,4);assert.equal(r.beats,8);
+// Rest (fourth quarter beat) consumes the same duration; bar two begins 2s later.
+r=run(points,{start:2.5});assert.equal(r.points[4].time,4.5);
+const mixed=points.map((p,i)=>({...p,rhythmBeats:[1,.5,.5,1.5,.5,2,1/3,2/3][i]}));
+r=run(mixed);assert.deepEqual(r.points.map(p=>p.time),[0,.5,.75,1,1.75,2,3,3.166667]);assert.equal(r.end,3.5);
+r=run(points.map((p,i)=>({...p,rhythmTempo:i===4?60:null})));assert.deepEqual(r.points.map(p=>p.time),[0,.5,1,1.5,2,3,4,5]);
+r=run(points,{defaultBeats:.25});assert.equal(r.points[7].time,.875);
+const long=Array.from({length:3600},(_,i)=>({time:null,page:1, x:.2,y:.3,rhythmBeats:1/3}));
+r=run(long,{bpm:137,duration:1000});assert(r.ok);assert(Math.abs(r.points.at(-1).time-(3599/3)*60/137)<.000001);
+assert(!run(points,{bpm:0}).ok);assert(!run(points,{start:-1}).ok);assert(!run(points,{duration:2}).ok);assert(!run(points,{start:NaN}).ok);assert(!run(points.map(p=>({...p,rhythmTempo:0}))).ok);
+assert(!run(points.map(p=>({...p,rhythmBeats:-1}))).ok);
+assert(!run([]).ok);
+const existing=points.map((p,i)=>({...p,time:i+1}));const snapshot=structuredClone(existing);r=run(existing);assert.deepEqual(existing,snapshot);assert.deepEqual(r.points.map(({page,x,y})=>({page,x,y})),existing.map(({page,x,y})=>({page,x,y})));
+assert(validateCursorDraft(r.points,100,1).ok);
+assert.deepEqual(validateCursorDraft(run(mixed).points,100,1).points.map(p=>Object.keys(p)),points.map(()=>['time','page','x','y']));
+assert(RHYTHM_VALUES.some(([v])=>v===1/3));
+console.log('PASS: quarter/rest bars, fractional durations, start offset, tempo changes, default duration, 3600-point drift, invalid bounds, preserved originals and compatible saved format.');
