@@ -8,7 +8,7 @@ import {createInkHistory,isInkUndoShortcut,createInkUndoHold} from './beta-ink-h
 import {createManagement} from './beta-management.mjs?v=20261231-15';
 import {createSyncReuse,inferredPdf} from './beta-sync-reuse.mjs?v=20261231-18';
 import {createBulkSync,matchingVersions} from './beta-bulk-sync.mjs?v=20261231-23';
-import {createSongLibrary} from './beta-library.mjs?v=20261231-23';
+import {createSongLibrary} from './beta-library.mjs?v=20270101-27';
 import {ROOT_NAME,LIBRARY_NAME,LEGACY_MANIFEST,PRO_MANIFEST,validId,driveQuote,clamp,seconds,formatTime,normaliseMarkers,buildCatalogue,selectMarkers,defaultLoop,setLoopA,setLoopB,cacheKey} from './beta-core.mjs?v=20261229-1';
 import {createAuthClient} from './auth-client.mjs?v=20261231-12';
 const authClient=createAuthClient();
