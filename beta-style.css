@@ -395,3 +395,15 @@ body.player-workspace.sync-drawer-open #closeFullSync{display:inline-flex;align-
 .cursor-spacing input{padding:5px 7px;margin-top:4px;font-size:13px}
 .cursor-spacing button{padding:7px 9px;font-size:12px}
 .cursor-spacing p{grid-column:1/-1;margin:0}
+
+/* Independent cursor-start lane: never competes with numbered sync markers. */
+.cursor-start-lane{position:relative;height:19px;min-width:0}
+.cursor-start-lane[hidden],.cursor-offset-actions[hidden]{display:none}
+.cursor-start-lane::before{content:"";position:absolute;left:8px;right:8px;top:9px;border-top:1px dashed #3e6d70;pointer-events:none}
+.transport .cursor-start-marker{position:absolute;top:0;left:0;transform:translateX(-50%);height:18px;min-height:18px;width:22px;padding:0;border:1px solid #67e8f9;border-radius:4px;background:#153638;color:#a5f3fc;font-size:11px;font-weight:800;line-height:1;cursor:pointer;touch-action:none;user-select:none;z-index:2}
+.transport .cursor-start-marker.can-drag{cursor:grab}
+.transport .cursor-start-marker.dragging{cursor:grabbing;background:#67e8f9;color:#10272d}
+.transport .cursor-start-marker.pending{background:#67e8f9;color:#10272d}
+.transport .cursor-start-marker:focus-visible{outline:2px solid #a5f3fc;outline-offset:1px}
+.cursor-offset-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;font-size:11px;color:#a5f3fc;flex-wrap:wrap;padding:2px 0}
+.cursor-offset-actions button{min-height:22px;font-size:11px;padding:2px 7px}
