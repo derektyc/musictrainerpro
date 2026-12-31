@@ -2,7 +2,7 @@ import {cursorHopDuration,cursorHopFrames,isSequentialHop} from './beta-cursor-a
 import {createCursorDraft,pendingCursorIndex,cursorDraftProgress,planCursorPoint,planSpacedCursorPoint,setCursorDraftTime,moveCursorDraftPoint,validateCursorDraft} from './beta-cursor-plan.mjs?v=20261231-20';
 import {normaliseCursorPoints,cursorAt,shiftCursorPoints,findCursorReuseTargets} from './beta-cursor.mjs?v=20261231-18';
 import {createPlayerSearch} from './beta-player-search.mjs?v=20261231-18';
-import {createInkHistory,isInkUndoShortcut} from './beta-ink-history.mjs?v=20261231-17';
+import {createInkHistory,isInkUndoShortcut,createInkUndoHold} from './beta-ink-history.mjs?v=20261231-21';
 import {createManagement} from './beta-management.mjs?v=20261231-15';
 import {createSyncReuse,inferredPdf} from './beta-sync-reuse.mjs?v=20261231-18';
 import {createBulkSync,matchingVersions} from './beta-bulk-sync.mjs?v=20261231-18';
@@ -17,8 +17,9 @@ const PDF_VERSION='6.5.438',PDF_BASE='https://cdn.jsdelivr.net/npm/pdfjs-dist@'+
 const DB='dt-mtp-pro-media-v1',STORE='media';
 const safely=(fn,otherwise)=>{try{return fn()}catch{return otherwise}};
 const prefs={zoom:safely(()=>JSON.parse(localStorage.getItem('dt-mtp-zoom'))||{},{}),dark:safely(()=>localStorage.getItem('dt-mtp-dark-score')==='1',false),mode:'jump',cursor:safely(()=>localStorage.getItem('dt-mtp-score-cursor')!=='0',true)};
-const state={role:'guest',authSession:false,legacyTeacher:false,token:null,expiry:0,account:null,root:null,library:null,catalogue:{audio:[],pdfs:[],linked:0,byId:new Map()},manifest:null,workspace:null,pro:{format:'DT Music Trainer Pro Sync Workspace',version:1,entries:{}},proFile:null,view:'home',local:false,track:null,pdf:null,markers:[],cursorPoints:[],cursorEdit:false,cursorDirty:false,cursorDraft:null,cursorTimedDraft:[],cursorPhase:"placement",cursorSelected:-1,cursorAlignment:null,cursorAutoBefore:null,cfg:{},markerEdit:false,dirty:false,auto:true,mode:'jump',zoom:100,full:false,fullSyncOpen:false,drawMode:false,inkTool:'red',inkSize:0,inkStrokes:new Map(),inkGesture:null,scrubbing:false,scrubDirty:false,scrubPointer:null,loop:false,a:0,b:0,countIn:false,countToken:0,rate:1,doc:null,loadingTask:null,pdfObserver:null,pages:new Map(),audioURL:null,pdfToken:0,loadToken:0,activePage:1,lastPos:null,jumpFrame:0,manualPage:1,cacheUse:[],renderQueue:[],activeRenders:0,raf:0};
+const state={role:'guest',authSession:false,legacyTeacher:false,token:null,expiry:0,account:null,root:null,library:null,catalogue:{audio:[],pdfs:[],linked:0,byId:new Map()},manifest:null,workspace:null,pro:{format:'DT Music Trainer Pro Sync Workspace',version:1,entries:{}},proFile:null,view:'home',local:false,track:null,pdf:null,markers:[],cursorPoints:[],cursorEdit:false,cursorDirty:false,cursorDraft:null,cursorTimedDraft:[],cursorPhase:"placement",cursorSelected:-1,cursorAlignment:null,cursorAutoBefore:null,cfg:{},markerEdit:false,dirty:false,auto:true,mode:'jump',zoom:100,full:false,fullSyncOpen:false,drawMode:false,inkTool:'red',inkSize:1,inkStrokes:new Map(),inkGesture:null,scrubbing:false,scrubDirty:false,scrubPointer:null,loop:false,a:0,b:0,countIn:false,countToken:0,rate:1,doc:null,loadingTask:null,pdfObserver:null,pages:new Map(),audioURL:null,pdfToken:0,loadToken:0,activePage:1,lastPos:null,jumpFrame:0,manualPage:1,cacheUse:[],renderQueue:[],activeRenders:0,raf:0};
 const inkHistory=createInkHistory();
+const inkUndoHold=createInkUndoHold({undo:()=>undoInk(),canContinue:()=>state.view==='player'&&state.role==='director'&&state.drawMode&&!state.markerEdit&&!state.cursorEdit&&!!state.doc&&inkHistory.canUndo&&!$('modal').childElementCount&&!document.hidden&&isInkUndoShortcut({key:'z',ctrlKey:true,target:document.activeElement})});
 let dbPromise=null,pdfPromise=null,mediaAbort=null;
 let timelineButtons=[],activeTimelineMarker=-1,markerDigits='',markerDigitTimer=0;
 function text(id,msg){$(id).textContent=String(msg)}
@@ -74,7 +75,7 @@ const bulkSync=createBulkSync({state,authClient,fetchMedia,showDialog,closeDialo
 const songLibrary=createSongLibrary({state,$,drive,exact,fileJson,loadCatalogue,pdfFor,openTrack,idbGet,toast,API,UPLOAD,LEGACY_MANIFEST,authClient,assignResource,downloadResource,matchingVersions,openBulkSync:bulkSync.open});
 function renderLibrary(){songLibrary.render()}
 function localDialog(){if(state.role!=='director')return;let form=node('form',null,'file-pick');let a=node('label','Audio (MP3, WAV, M4A…)'),aInput=document.createElement('input');aInput.type='file';aInput.accept='audio/*,.mp3,.wav,.m4a,.ogg,.flac';aInput.id='localAudio';a.append(aInput);let p=node('label','PDF score'),pInput=document.createElement('input');pInput.type='file';pInput.accept='application/pdf,.pdf';pInput.id='localPDF';p.append(pInput);let actions=node('div',null,'actions'),submit=btn('Open files',()=>{},'primary');submit.type='submit';actions.append(btn('Cancel',closeDialog),submit);form.append(a,p,node('p','Files are read locally in your browser. They are not uploaded or added to Google Drive.','note'),actions);form.onsubmit=e=>{e.preventDefault();let af=aInput.files[0],pf=pInput.files[0];if(!af&&!pf){toast('Choose audio or a PDF.');return}closeDialog();openLocal(af,pf)};showDialog('Open local files', [form])}
-function stopMedia(){state.syncedMasterId=null;syncReuse.reset();cancelJump();resetScrub();setDrawMode(false,false);state.inkStrokes.clear();inkHistory.reset();state.inkSize=0;refreshInkTools();setFullSyncDrawer(false);setCentreSpace(false);$('syncCrosshair').hidden=true;state.loadToken++;state.pdfToken++;state.countToken++;mediaAbort?.abort();mediaAbort=null;cancelAnimationFrame(state.raf);state.raf=0;audioEl.pause();audioEl.removeAttribute('src');audioEl.load();if(state.audioURL){URL.revokeObjectURL(state.audioURL);state.audioURL=null}state.pdfObserver?.disconnect();state.pdfObserver=null;state.loadingTask?.destroy()?.catch?.(()=>{});state.loadingTask=null;state.doc=null;state.pages.clear();score.replaceChildren();state.markers=[];state.cursorPoints=[];state.cursorEdit=false;state.cursorDirty=false;state.cursorDraft=null;state.cursorTimedDraft=[];state.cursorPhase='placement';state.cursorSelected=-1;state.cursorAlignment=null;state.cursorAutoBefore=null;score.classList.remove('cursor-editing');clearMarkerDigits();renderTimelineMarkers();renderCursorPoints();state.dirty=false;state.markerEdit=false;state.loop=false;state.cacheUse=[];state.activePage=1;state.manualPage=1;state.lastPos=null;state.track=null;state.pdf=null}
+function stopMedia(){state.syncedMasterId=null;syncReuse.reset();cancelJump();resetScrub();setDrawMode(false,false);state.inkStrokes.clear();inkHistory.reset();state.inkSize=1;refreshInkTools();setFullSyncDrawer(false);setCentreSpace(false);$('syncCrosshair').hidden=true;state.loadToken++;state.pdfToken++;state.countToken++;mediaAbort?.abort();mediaAbort=null;cancelAnimationFrame(state.raf);state.raf=0;audioEl.pause();audioEl.removeAttribute('src');audioEl.load();if(state.audioURL){URL.revokeObjectURL(state.audioURL);state.audioURL=null}state.pdfObserver?.disconnect();state.pdfObserver=null;state.loadingTask?.destroy()?.catch?.(()=>{});state.loadingTask=null;state.doc=null;state.pages.clear();score.replaceChildren();state.markers=[];state.cursorPoints=[];state.cursorEdit=false;state.cursorDirty=false;state.cursorDraft=null;state.cursorTimedDraft=[];state.cursorPhase='placement';state.cursorSelected=-1;state.cursorAlignment=null;state.cursorAutoBefore=null;score.classList.remove('cursor-editing');clearMarkerDigits();renderTimelineMarkers();renderCursorPoints();state.dirty=false;state.markerEdit=false;state.loop=false;state.cacheUse=[];state.activePage=1;state.manualPage=1;state.lastPos=null;state.track=null;state.pdf=null}
 function confirmLeave(){return !(state.dirty||state.cursorDirty)||confirm('Leave without saving edited '+(state.dirty&&state.cursorDirty?'sync lines and cursor points':state.cursorDirty?'cursor points':'sync lines')+'?')}
 function cfgFor(track,pdf,localKey){let n=track&&pdf?(state.local?safely(()=>JSON.parse(localStorage.getItem(localKey)),null):state.pro.entries?.[track.id]):null;if(n&&(!track||state.local||n.pdfId===pdf.id))return {...n,markers:normaliseMarkers(n.markers)};if(track?.legacy&&pdf&&track.linkedPdf===pdf.id)return {...track.legacy,markers:normaliseMarkers(track.legacy.markers)};return {startPage:1,endPage:0,startTime:0,endTime:0,markers:[]}}
 async function openTrack(track,pdf,fullscreen=true){if(state.savingSync){toast('Wait for sync saving to finish.');return}if(!state.authSession||!authClient.session){showAccountLogin();return}if(!confirmLeave())return;stopMedia();state.local=false;state.track=track;state.pdf=pdf;state.cfg=cfgFor(track,pdf);state.markers=state.cfg.markers||[];state.cursorPoints=normaliseCursorPoints(state.cfg.cursorPoints);await openMedia(async(signal)=>{let [ab,pb]=await Promise.all([track?fetchMedia(track,signal):null,pdf?fetchMedia(pdf,signal):null]);return [ab,pb]},fullscreen)}
@@ -287,10 +288,18 @@ function positionFullSyncDrawer(){
  grid.style.setProperty('--sync-drawer-bottom',Math.max(6,bounds.bottom-transport.top+6)+'px');
 }
 function setFullSyncDrawer(open){
- state.fullSyncOpen=!!(open&&state.view==='player'&&state.role==='director');
+ const next=!!(open&&state.view==='player'&&state.role==='director'),changed=next!==state.fullSyncOpen&&state.view==='player'&&!!state.doc;
+ const anchor=changed?captureScoreAnchor(.5):null;
+ if(changed){resetCursorHop();cancelJump()}
+ state.fullSyncOpen=next;
  document.body.classList.toggle('sync-drawer-open',state.fullSyncOpen);
  $('fullSyncToggle').setAttribute('aria-expanded',String(state.fullSyncOpen));
  positionFullSyncDrawer();
+ if(changed){
+  setCentreSpace(state.markerEdit||state.mode==='jump'&&state.markers.length>0);refreshEditGuide();
+  if(anchor)restoreScoreAnchor(anchor);
+  state.lastPos=null;rememberPlayerAnchor(true);layoutTimelineMarkers();
+ }
 }
 function applyPlayerLayout(){
  document.body.classList.toggle('player-workspace',state.view==='player');
@@ -315,8 +324,7 @@ function resizePlayerLayout(){
 function togglePlayerFullscreen(full=!state.full){
  if(state.view!=='player'||state.full===full)return;
  const anchor=captureScoreAnchor(.5);resetCursorHop();cancelJump();playerSearch.close();state.full=full;applyPlayerLayout();
- // Existing drawer remains in its open/closed state in both layouts. It is
- // absolutely positioned over the score so it never changes the PDF width.
+ // Keep the same docked drawer state and logical score centre in either layout.
  applyZoom(state.zoom);setCentreSpace(state.markerEdit||state.mode==='jump'&&state.markers.length>0);refreshEditGuide();
  if(anchor)restoreScoreAnchor(anchor);
  rememberPlayerAnchor(true);state.lastPos=null;layoutTimelineMarkers();positionFullSyncDrawer();
@@ -341,7 +349,16 @@ function eraseInkAt(page,q){let p=state.pages.get(page),list=state.inkStrokes.ge
 function beginInk(e,page){let p=state.pages.get(page);if(!state.drawMode||state.inkGesture||!p?.rendered||(e.pointerType==='mouse'&&e.button!==0))return;e.preventDefault();e.stopPropagation();cancelJump();let point=inkPoint(e,page),gesture={page,pointer:e.pointerId,mode:state.inkTool,stroke:null,before:inkHistory.capture(state.inkStrokes,[page])};state.inkGesture=gesture;try{p.div.setPointerCapture(e.pointerId)}catch{}if(gesture.mode==='eraser')eraseInkAt(page,point);else{let stroke={colour:gesture.mode,width:INK_WIDTHS[state.inkSize],points:[point],path:null};gesture.stroke=stroke;let list=state.inkStrokes.get(page)||[];list.push(stroke);state.inkStrokes.set(page,list);paintInk(page,stroke)}}
 function moveInk(e,page){let g=state.inkGesture;if(!g||g.page!==page||g.pointer!==e.pointerId)return;e.preventDefault();e.stopPropagation();let events=e.getCoalescedEvents?.()||[],points=events.length?events:[e];for(let sample of points){let q=inkPoint(sample,page);if(g.mode==='eraser'){eraseInkAt(page,q);continue}let a=g.stroke.points.at(-1);if(g.stroke.points.length<6000&&Math.hypot(q.x-a.x,q.y-a.y)>.0004)g.stroke.points.push(q)}if(g.stroke)paintInk(page,g.stroke)}
 function finishInk(e,resume=true){let g=state.inkGesture;if(!g||(e?.pointerId!=null&&e.pointerId!==g.pointer))return;if(e?.type==='pointerup')moveInk(e,g.page);state.inkGesture=null;inkHistory.record(g.before,state.inkStrokes);refreshInkUndo();let p=state.pages.get(g.page);try{if(p?.div.hasPointerCapture(g.pointer))p.div.releasePointerCapture(g.pointer)}catch{}if(resume&&!audioEl.paused&&state.auto){state.lastPos=null;syncToTime(true)}}
-function refreshInkTools(){score.classList.toggle('ink-mode',state.drawMode);score.classList.toggle('ink-erasing',state.drawMode&&state.inkTool==='eraser');$('drawTools').hidden=!state.drawMode;$('drawToggle').setAttribute('aria-pressed',String(state.drawMode));for(let [id,tool]of [['inkRed','red'],['inkBlack','black'],['inkWhite','white'],['inkEraser','eraser']])$(id).setAttribute('aria-pressed',String(state.inkTool===tool));$('inkSize').value=String(state.inkSize);refreshInkUndo()}
+// Native mouse cursor, with a centred dot matching the selected pen size and colour.
+// Dual outlines make a white or black pen visible on both score themes.
+function inkPointerCss(tool,size){
+ const erasing=tool==='eraser',diameter=erasing?Math.max(20,INK_WIDTHS[size]*2.5):INK_WIDTHS[size],radius=diameter/2;
+ const fill=erasing?'none':INK_COLOURS[tool]||INK_COLOURS.red;
+ const extent=Math.ceil(Math.max(32,diameter+8)/2)*2,center=extent/2;
+ const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+extent+'" height="'+extent+'" viewBox="0 0 '+extent+' '+extent+'"><circle cx="'+center+'" cy="'+center+'" r="'+(radius+1.25)+'" fill="none" stroke="#ffffff" stroke-width="1.5"/><circle cx="'+center+'" cy="'+center+'" r="'+(radius+.6)+'" fill="none" stroke="#111111" stroke-width="1"/><circle cx="'+center+'" cy="'+center+'" r="'+radius+'" fill="'+fill+'" /></svg>';
+ return 'url("data:image/svg+xml,'+encodeURIComponent(svg)+'") '+center+' '+center+', default';
+}
+function refreshInkTools(){if(!state.drawMode)inkUndoHold.stop();score.style.setProperty('--ink-pointer',inkPointerCss(state.inkTool,state.inkSize));score.classList.toggle('ink-mode',state.drawMode);score.classList.toggle('ink-erasing',state.drawMode&&state.inkTool==='eraser');$('drawTools').hidden=!state.drawMode;$('drawToggle').setAttribute('aria-pressed',String(state.drawMode));for(let [id,tool]of [['inkRed','red'],['inkBlack','black'],['inkWhite','white'],['inkEraser','eraser']])$(id).setAttribute('aria-pressed',String(state.inkTool===tool));$('inkSize').value=String(state.inkSize);refreshInkUndo()}
 function setDrawMode(on,resume=true){if(on&&state.role!=='director')return;if(on&&state.cursorEdit){toast('Finish cursor editing before drawing.');return}if(on&&(!state.doc||state.markerEdit)){if(state.markerEdit)toast('Exit sync editing before drawing on the score.');return}if(!on)finishInk(null,resume);state.drawMode=!!on;refreshInkTools()}
 function selectInkTool(tool){state.inkTool=tool;refreshInkTools()}
 function refreshInkUndo(){$('inkUndo').disabled=!inkHistory.canUndo}
@@ -441,8 +458,9 @@ $('playBtn').onclick=togglePlay;$('stop').onclick=stopPlayback;$('rewind').oncli
 audioEl.addEventListener('play',()=>{updateControls();startFrame()});audioEl.addEventListener('pause',updateControls);audioEl.addEventListener('timeupdate',()=>{if(state.loop&&!audioEl.paused&&position()>=state.b)audioEl.currentTime=state.a;updateControls()});audioEl.addEventListener('ended',()=>{if(state.loop&&canPlay()){audioEl.currentTime=state.a;audioEl.play().catch(()=>{});}updateControls()});audioEl.addEventListener('seeking',resetCursorHop);audioEl.addEventListener('seeked',()=>{resetCursorHop();updateScoreCursor();syncToTime(true)});
 function stepSpeed(delta){if(!canPlay())return;let s=$('speed');s.selectedIndex=clamp(s.selectedIndex+delta,0,s.options.length-1);setRate()}
 document.addEventListener('keydown',e=>{
- if(state.view!=='player'||$('modal').childElementCount)return;
- if(state.drawMode&&!state.markerEdit&&isInkUndoShortcut(e)){e.preventDefault();if(!e.repeat)undoInk();return}
+ if(state.view!=='player'||$('modal').childElementCount){inkUndoHold.stop();return}
+ if(state.drawMode&&!state.markerEdit&&!state.cursorEdit&&isInkUndoShortcut(e)){e.preventDefault();inkUndoHold.start(e);return}
+ inkUndoHold.stop();
  if(e.ctrlKey||e.altKey||e.metaKey)return;
  if(e.key==='Escape'&&state.full){e.preventDefault();if(markerDigits){clearMarkerDigits();return}togglePlayerFullscreen(false);return}
  const target=e.target,key=e.key.toLowerCase(),isSeek=target?.id==='seek';
@@ -466,9 +484,11 @@ document.addEventListener('keydown',e=>{
   case 'f':e.preventDefault();if(!e.repeat)togglePlayerFullscreen();break;
  }
 });
+document.addEventListener('keyup',e=>inkUndoHold.release(e));
+document.addEventListener('visibilitychange',()=>{if(document.hidden)inkUndoHold.stop()});
 window.addEventListener('beforeunload',e=>{if(state.dirty||state.cursorDirty||state.savingSync){e.preventDefault();e.returnValue=''}});
-document.addEventListener('focusin',e=>{if(e.target?.id!=='seek'&&(['INPUT','SELECT','TEXTAREA'].includes(e.target?.tagName)||e.target?.isContentEditable))clearMarkerDigits()});
-window.addEventListener('blur',clearMarkerDigits);
+document.addEventListener('focusin',e=>{if(!isInkUndoShortcut({key:'z',ctrlKey:true,target:e.target}))inkUndoHold.stop();if(e.target?.id!=='seek'&&(['INPUT','SELECT','TEXTAREA'].includes(e.target?.tagName)||e.target?.isContentEditable))clearMarkerDigits()});
+window.addEventListener('blur',()=>{inkUndoHold.stop();clearMarkerDigits()});
 score.addEventListener('scroll',()=>rememberPlayerAnchor(),{passive:true});
 window.addEventListener('resize',resizePlayerLayout,{passive:true});
 if(typeof ResizeObserver==='function'){let markerWidth=0;const markerObserver=new ResizeObserver(entries=>{let w=entries[0].contentRect.width;if(w!==markerWidth){markerWidth=w;layoutTimelineMarkers()}});markerObserver.observe($('timelineMarkers'));const drawerObserver=new ResizeObserver(()=>positionFullSyncDrawer());drawerObserver.observe(document.querySelector('#playerPanel .playhead'));drawerObserver.observe(document.querySelector('#playerPanel .transport'));const viewportObserver=new ResizeObserver(resizePlayerLayout);viewportObserver.observe(score)}

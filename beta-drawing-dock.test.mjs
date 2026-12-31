@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const html=readFileSync(new URL('./index.html',import.meta.url),'utf8'),css=readFileSync(new URL('./beta-style.css',import.meta.url),'utf8'),app=readFileSync(new URL('./beta-app.mjs',import.meta.url),'utf8');
+const header=html.slice(html.indexOf('<div class="playhead">'),html.indexOf('<div class="score-region">'));
+const scoreRegion=html.slice(html.indexOf('<div class="score-region">'),html.indexOf('<div class="transport">'));
+assert(header.includes('id="scoreTitle"'));assert(header.includes('id="drawTools"'));assert(!scoreRegion.includes('id="drawTools"'));
+assert(header.indexOf('id="scoreTitle"')<header.indexOf('id="drawTools"'));assert(header.indexOf('id="drawTools"')<header.indexOf('class="zoomctrl"'));
+for(const id of ['inkRed','inkBlack','inkWhite','inkSize','inkEraser','inkUndo','inkClear','inkDone'])assert(header.includes('id="'+id+'"'));
+assert.match(header,/id="drawTools"[^>]* hidden>/);
+assert.match(css,/\.draw-tools\{position:static;[^}]*flex-wrap:wrap/);assert(!/\.draw-tools\{[^}]*position:absolute/.test(css));
+assert.match(css,/\.draw-tools\{flex-basis:100%;/);
+assert.match(app,/\$\('drawTools'\)\.hidden=!state\.drawMode/);assert.match(app,/viewportObserver\.observe\(score\)/);assert.match(app,/drawerObserver\.observe\(document\.querySelector\('#playerPanel \.playhead'\)\)/);
+console.log('PASS: header dock, initially hidden toolbar, retained controls, mobile wrap, resize anchor hooks');
