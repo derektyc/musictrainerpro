@@ -421,3 +421,9 @@ body.player-workspace.sync-drawer-open #closeFullSync{display:inline-flex;align-
 .cursor-rhythm-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px}
 .cursor-rhythm-row select{font-size:11px;padding:3px;min-width:0}
 .cursor-rhythm-row .tiny{grid-column:1/-1;text-align:right;color:#22d3ee}
+
+/* Explicit, independent sync badges; text conveys status without relying on color. */
+.library-sync-badges{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.library-sync-badge{font-size:11px;line-height:1.25;padding:3px 7px;border:1px solid;border-radius:5px;white-space:normal}
+.library-sync-badge.mapped{color:#86efac;background:#16352a;border-color:#2b6247}
+.library-sync-badge.unmapped{color:#a6b4c4;background:#222a33;border-color:#394553}
