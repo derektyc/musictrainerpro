@@ -55,6 +55,15 @@ export function deletePlan(w,entries){
 }
 export function applyDelete(w,plan){w.folders=w.folders.filter(f=>!plan.folderIds.has(id(f.id)));w.files=w.files.filter(f=>!plan.recordIds.has(id(f.id)));for(let f of w.files){if(plan.recordIds.has(id(f.linkedPdfId)))f.linkedPdfId=null;}return w}
 export function uploadPath(w,scope,path){let cur=scope,parts=String(path).split('/').filter(Boolean);parts.pop();for(let part of parts){part=clean(part);let f=w.folders.find(x=>id(x.parentId)===id(cur)&&equalName(x.name,part));if(!f)f=folderCreate(w,cur,part);cur=id(f.id)}return cur;}
+// The selected PDF must match the stored map, exactly as the player loads it.
+// A deliberate empty Pro map takes precedence over a legacy map for that PDF.
+export function librarySyncStatus(track,pdfId,catalogue,entries){
+ if(!track||catalogue.byId.get(pdfId)?.kind!=='pdf')return {scroll:false,cursor:false};
+ const pro=entries?.[track.id],mapping=pro?.pdfId===pdfId?pro:track.linkedPdf===pdfId?track.legacy:null;
+ const scroll=Array.isArray(mapping?.markers)&&mapping.markers.length>0;
+ const cursor=Array.isArray(mapping?.cursorPoints)&&mapping.cursorPoints.some(p=>p&&Number.isFinite(p.time)&&p.time>=0&&Number.isInteger(p.page)&&p.page>=1&&Number.isFinite(p.x)&&p.x>=0&&p.x<=1&&Number.isFinite(p.y)&&p.y>=0&&p.y<=1);
+ return {scroll,cursor};
+}
 function bytes(n){n=Number(n)||0;return n>=1e9?(n/1e9).toFixed(1)+' GB':n>=1e6?(n/1e6).toFixed(1)+' MB':Math.ceil(n/1024)+' KB'}
 function el(tag,s,cls){const n=document.createElement(tag);if(s!=null)n.textContent=s;if(cls)n.className=cls;return n}
 function button(s,cb,cls='secondary'){let b=el('button',s,cls);b.type='button';b.onclick=cb;return b}
@@ -111,10 +120,18 @@ export function createSongLibrary(ctx){
  const q=$('search').value,{folders,files}=m.visible(scope,q,$('instrument').value),rows=$('audioRows');rows.replaceChildren();visible=[...folders.map(f=>({type:'folder',key:f.key})),...files.map(f=>({type:'file',key:f.id}))];rows.setAttribute('aria-busy','true');refreshBar();
  function row(e,icon,name,meta,main,extra=[]){let div=el('div',null,'library-row'),check=document.createElement('input');check.type='checkbox';check.setAttribute('aria-label','Select '+name);check.checked=selection.has(key(e));check.hidden=!canManage();check.disabled=busy;check.onchange=()=>{if(check.checked)selection.set(key(e),e);else selection.delete(key(e));refreshBar();div.classList.toggle('selected-row',check.checked)};div.classList.toggle('selected-row',check.checked);let detail=el('div',null,'library-row-detail');detail.append(el('b',name),meta);let controls=el('div',null,'actions');controls.append(...main);if(canManage())controls.append(...extra,button('Move',()=>move([e])),button('Rename',()=>rename(e)),button('Delete',()=>remove([e]),'danger'));for(let b of controls.querySelectorAll('button,select'))b.disabled=busy;div.append(check,el('span',icon,'library-icon'),detail,controls);return div}
  function folderRow(f){let e={type:'folder',key:f.key};return row(e,'📁',f.name,el('small',q?m.path(f.parent):'Folder','muted'),[button('Open',()=>navigate(f.key),'primary')])}
- function fileRow(f){let e={type:'file',key:f.id},meta=el('small',[f.kind==='audio'?'Audio':'PDF',bytes(f.size),f.instrument,f.trackType,q?m.path(f.parent):null].filter(Boolean).join(' · ')+' · Google Drive','muted'),main=[];
- if(f.kind==='audio'){let select=lazyScoreSelect(f);main.push(select,button('Load in Player',()=>openTrack(f,state.catalogue.byId.get(select.value)||null),'primary'))}else main.push(button('Open PDF',()=>openTrack(null,f),'primary'));
- if(f.kind==='audio'&&canManage()){let synced=state.pro.entries?.[f.id]?.markers?.length||f.legacy?.markers?.length;meta.textContent+=' · '+(synced?'Synced':'Not synced');main.push(button('Match versions',()=>selectMatching(f)))}
- if(['director','teacher'].includes(state.role)&&state.authSession)main.push(button('Assign',()=>assignResource(f)));if(state.role==='director'&&state.authSession)main.push(button('Download',()=>downloadResource(f)));let div=row(e,f.kind==='audio'?'♫':'▤',f.name,meta,main,f.kind==='audio'?[button('Instrument',()=>editMeta(e,'instrument')),button('Version',()=>editMeta(e,'trackType'))]:[]);checkCache(f,meta);return div;
+ function fileRow(f){let e={type:'file',key:f.id},meta=el('small',[f.kind==='audio'?'Audio':'PDF',bytes(f.size),f.instrument,f.trackType,q?m.path(f.parent):null].filter(Boolean).join(' · ')+' · Google Drive','muted'),main=[];let select=null;
+ if(f.kind==='audio'){select=lazyScoreSelect(f);main.push(select,button('Load in Player',()=>openTrack(f,state.catalogue.byId.get(select.value)||null),'primary'))}else main.push(button('Open PDF',()=>openTrack(null,f),'primary'));
+ if(f.kind==='audio'&&canManage())main.push(button('Match versions',()=>selectMatching(f)));
+ if(['director','teacher'].includes(state.role)&&state.authSession)main.push(button('Assign',()=>assignResource(f)));if(state.role==='director'&&state.authSession)main.push(button('Download',()=>downloadResource(f)));let div=row(e,f.kind==='audio'?'♫':'▤',f.name,meta,main,f.kind==='audio'?[button('Instrument',()=>editMeta(e,'instrument')),button('Version',()=>editMeta(e,'trackType'))]:[]);if(select){
+ const badges=el('div',null,'library-sync-badges');
+ const update=()=>{const status=librarySyncStatus(f,select.value,state.catalogue,state.pro.entries);
+  const scroll=el('span',status.scroll?'✓ Scrolling synced':'○ Scrolling not synced','library-sync-badge '+(status.scroll?'mapped':'unmapped'));
+  const cursor=el('span',status.cursor?(status.scroll?'✓ Cursor synced':'○ Cursor mapped · needs scrolling sync'):'○ Cursor not synced','library-sync-badge '+(status.cursor&&status.scroll?'mapped':'unmapped'));
+  badges.replaceChildren(scroll,cursor);
+ };
+ div.querySelector('.library-row-detail').append(badges);select.addEventListener('change',update);update();
+ }checkCache(f,meta);return div;
  }
  if(!visible.length){rows.append(el('div',state.account?(q?'No matching files or folders in this scope.':'This folder is empty.'):'Sign in to load your library.','empty'));rows.setAttribute('aria-busy','false');return}
  // Build rows in small, time-bounded batches. Typing cancels the previous query's
