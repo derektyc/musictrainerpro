@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {normaliseCursorPoints,cursorAt,shiftCursorPoints,findCursorReuseTargets} from './beta-cursor.mjs';
+const points=[{time:2,page:1,x:.3,y:.4},{time:4,page:2,x:.55,y:.8},{time:4,page:2,x:.6,y:.8},{time:9,page:4,x:.3,y:.4},{time:-1,page:1,x:.3,y:.4},{time:5,page:1,x:NaN,y:.4}];
+const p=normaliseCursorPoints(points,8,3);assert.deepEqual(p,[points[0],points[2]]);assert.equal(cursorAt(p,0),null);assert.deepEqual(cursorAt(p,2),p[0]);assert.deepEqual(cursorAt(p,3.999),p[0]);assert.deepEqual(cursorAt(p,100),p[1]);
+assert.deepEqual(shiftCursorPoints(p,3,8),{ok:true,points:[{...p[0],time:5},{...p[1],time:7}],dropped:0});assert.deepEqual(shiftCursorPoints(p,5,8),{ok:false,points:[],dropped:1});assert.deepEqual(shiftCursorPoints(p,-3,8),{ok:false,points:[],dropped:1});
+const track=(id,name,folder='Root')=>({id,name,folder,kind:'audio'});
+const source=track('source123','Example (full).mp3'),back=track('backing123','Example (bt).mp3'),manual=track('manual123','Different title.mp3','Other'),reverse=track('reverse123','Manual parent.mp3'),bad=track('bad123','Example (bt no click).mp3'),other=track('other123','Similar song (bt).mp3'),conflict=track('conflict123','Example (bt click).mp3'),folder=track('folder123','Example (bt).mp3','Other'),changed=track('changed123','Example (bt) with vocals.mp3'),single=track('single123','Example (full with vocals).mp3'),legacy=track('legacy123','Example (drums bt).wav');
+const audio=[source,back,manual,reverse,bad,other,conflict,folder,changed,single,legacy],pdf={id:'pdf123',kind:'pdf'},pdf2={id:'pdf456',kind:'pdf'},catalogue={audio,byId:new Map([...audio,pdf,pdf2].map(t=>[t.id,t]))};
+const cfg={pdfId:pdf.id,markers:[{time:2,page:1,progress:.3},{time:8,page:2,progress:.7}],cursorPoints:p,derivedFrom:{sourceTrackId:reverse.id,offsetSeconds:1}};
+const offset=(delta)=>({pdfId:pdf.id,markers:cfg.markers.map(m=>({...m,time:m.time+delta}))});
+const entries={[source.id]:cfg,[back.id]:{...offset(2),cursorPoints:p},[manual.id]:{...offset(3),derivedFrom:{sourceTrackId:source.id,offsetSeconds:3}},[reverse.id]:offset(-1),[bad.id]:{...offset(2),markers:[{...cfg.markers[0],time:4},{...cfg.markers[1],time:10.3}]},[other.id]:offset(2),[conflict.id]:{...offset(2),pdfId:pdf2.id},[folder.id]:offset(2),[changed.id]:{...offset(2),markers:[{...cfg.markers[0],time:4},{...cfg.markers[1],time:10,progress:.72}]},[single.id]:{...offset(2),markers:[{...cfg.markers[0],time:4}]}};
+legacy.linkedPdf=pdf.id;legacy.legacy=offset(2);
+let matches=findCursorReuseTargets(source,cfg,catalogue,entries);assert.deepEqual(matches.map(m=>[m.track.id,m.offset,m.hasCursorPoints]),[[back.id,2,true],[manual.id,3,false],[reverse.id,-1,false],[legacy.id,2,false]]);
+assert.deepEqual(matches[0].cfg,entries[back.id]);assert.deepEqual(cfg.cursorPoints,p);
+console.log('PASS: cursor geometry/order, binary time stepping, shift range rejection, exact mapping offsets, direct manual provenance both directions, existing cursor presence, legacy mapping, unrelated title/folder/PDF and changed arrangements excluded');
