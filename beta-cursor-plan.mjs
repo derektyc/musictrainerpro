@@ -8,6 +8,18 @@ export function planCursorPoint(points,geometry,alignment=null){
  const page=geometry.page,y=alignment?.page===page?alignment.y:geometry.y;
  const point={time:null,page,x:geometry.x,y};return {points:[...points,point],alignment:{page,y}};
 }
+// Repeat-placement advances horizontally in normalized PDF-page coordinates.
+// Never wrap to another row or clip a point against the right edge.
+export function planSpacedCursorPoint(points,alignment,percent){
+ const last=points.at(-1),err=error=>({ok:false,error});
+ if(points.length>=5000)return err('Cursor point limit reached. Remove a point first.');
+ if(!num(percent)||percent<.1||percent>100)return err('Set spacing between 0.1% and 100% of page width.');
+ if(!alignment||!last||last.page!==alignment.page||Math.abs(last.y-alignment.y)>1e-8)return err('Set new alignment, then click the first point of the staff row.');
+ const x=Number((last.x+percent/100).toFixed(12));
+ if(x>1||x<=last.x)return err('End of staff row. Choose Set new alignment and click the first point of the next row.');
+ if(points.some(p=>p.page===last.page&&Math.abs(p.y-alignment.y)<1e-8&&Math.abs(p.x-x)<1e-8))return err('That position already has a point. Adjust spacing or set a new alignment.');
+ return {ok:true,...planCursorPoint(points,{page:last.page,x,y:alignment.y},alignment)};
+}
 export function setCursorDraftTime(points,index,time,duration){
  if(!Number.isInteger(index)||index<0||index>=points.length)return {ok:false,error:'Select a cursor point first.'};
  if(!num(time)||time<0||time>duration)return {ok:false,error:'Time must be inside the audio duration.'};

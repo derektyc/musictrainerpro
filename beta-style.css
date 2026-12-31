@@ -390,3 +390,8 @@ body.player-workspace.sync-drawer-open #closeFullSync{display:inline-flex;align-
 .pdf-cursor-draft.pending::after{background:#a3a3a3}
 .pdf-cursor-draft.selected{outline:3px solid #fff;background:#facc15;z-index:6}
 .pdf-cursor-draft.selected::after{background:#facc15}
+.cursor-spacing{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:6px;border:1px solid var(--line);padding:8px;border-radius:8px;margin:8px 0}
+.cursor-spacing label{font-size:12px;margin:0;min-width:0}
+.cursor-spacing input{padding:5px 7px;margin-top:4px;font-size:13px}
+.cursor-spacing button{padding:7px 9px;font-size:12px}
+.cursor-spacing p{grid-column:1/-1;margin:0}

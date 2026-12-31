@@ -11,7 +11,7 @@ let label='',restored=null,zoom=null,centre=false,captured=anchor;
 const score={clientWidth:1600,clientHeight:720};
 const grid={getBoundingClientRect:()=>({top:83,bottom:960}),style:{setProperty:(k,v)=>gridStyles.set(k,v)}};
 const header={getBoundingClientRect:()=>({bottom:127})},transport={getBoundingClientRect:()=>({top:900})};
-const context={state,score,document:{body:{classList:{toggle:(name,on)=>classes.set(name,on)}},querySelector:sel=>sel.includes('.playergrid')?grid:sel.includes('.playhead')?header:transport},text:(id,t)=>{assert.equal(id,'fullBtn');label=t},$:id=>({setAttribute:(n,v)=>attributes.set(id+':'+n,v)}),captureScoreAnchor:()=>captured,cancelJump:()=>{},playerSearch:{close:()=>{}},applyZoom:v=>zoom=v,setCentreSpace:on=>centre=on,refreshEditGuide:()=>{},restoreScoreAnchor:a=>restored=a,layoutTimelineMarkers:()=>{},window:{scrollTo:()=>{}}};
+const context={state,score,document:{body:{classList:{toggle:(name,on)=>classes.set(name,on)}},querySelector:sel=>sel.includes('.playergrid')?grid:sel.includes('.playhead')?header:transport},text:(id,t)=>{assert.equal(id,'fullBtn');label=t},$:id=>({setAttribute:(n,v)=>attributes.set(id+':'+n,v)}),captureScoreAnchor:()=>captured,cancelJump:()=>{},resetCursorHop:()=>{},playerSearch:{close:()=>{}},applyZoom:v=>zoom=v,setCentreSpace:on=>centre=on,refreshEditGuide:()=>{},restoreScoreAnchor:a=>restored=a,layoutTimelineMarkers:()=>{},window:{scrollTo:()=>{}}};
 runInNewContext(code,context);
 context.applyPlayerLayout();assert.equal(classes.get('player-workspace'),true);assert.equal(classes.get('fullscore'),false);
 context.setFullSyncDrawer(true);
