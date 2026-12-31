@@ -31,12 +31,19 @@ export function autoSource(target,sources){
  return null;
 }
 
+// Audio titles/folders are static for a catalogue snapshot. Index full versions once;
+// marker/PDF preferences still read the current entries on every call.
+const pdfInferenceIndex=new WeakMap();
+function fullVersionsFor(catalogue){
+ let idx=pdfInferenceIndex.get(catalogue);if(idx&&idx.audio===catalogue.audio)return idx.groups;
+ const groups=new Map();for(let s of catalogue.audio||[]){let identity=songIdentity(s);if(identity.version!=='full')continue;let key=JSON.stringify([identity.title,normFolder(s.folder)]);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(s)}
+ pdfInferenceIndex.set(catalogue,{audio:catalogue.audio,groups});return groups;
+}
 export function inferredPdf(target,catalogue,entries){
- if(!target||songIdentity(target).version!=='backing')return '';
- const title=songIdentity(target).title;
- const candidates=(catalogue.audio||[]).filter(s=>s.id!==target.id&&songIdentity(s).title===title&&songIdentity(s).version==='full'&&normFolder(s.folder)===normFolder(target.folder));
+ let identity=songIdentity(target);if(!target||identity.version!=='backing')return '';
+ const candidates=fullVersionsFor(catalogue).get(JSON.stringify([identity.title,normFolder(target.folder)]))||[];
  let ids=new Set();
- for(let s of candidates){let cfg=entries?.[s.id];let pid=cfg?.markers?.length?cfg.pdfId:s.legacy?.markers?.length?s.linkedPdf:null;if(pid&&catalogue.byId?.get(pid)?.kind==='pdf')ids.add(pid)}
+ for(let s of candidates){if(s.id===target.id)continue;let cfg=entries?.[s.id];let pid=cfg?.markers?.length?cfg.pdfId:s.legacy?.markers?.length?s.linkedPdf:null;if(pid&&catalogue.byId?.get(pid)?.kind==='pdf')ids.add(pid)}
  return ids.size===1?[...ids][0]:'';
 }
 export function manualSources(target,pdf,catalogue,entries){
