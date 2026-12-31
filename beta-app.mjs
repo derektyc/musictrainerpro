@@ -1,4 +1,5 @@
-import {createCursorDraft,pendingCursorIndex,cursorDraftProgress,planCursorPoint,setCursorDraftTime,moveCursorDraftPoint,validateCursorDraft} from './beta-cursor-plan.mjs';
+import {cursorHopDuration,cursorHopFrames,isSequentialHop} from './beta-cursor-animation.mjs?v=20261231-20';
+import {createCursorDraft,pendingCursorIndex,cursorDraftProgress,planCursorPoint,planSpacedCursorPoint,setCursorDraftTime,moveCursorDraftPoint,validateCursorDraft} from './beta-cursor-plan.mjs?v=20261231-20';
 import {normaliseCursorPoints,cursorAt,shiftCursorPoints,findCursorReuseTargets} from './beta-cursor.mjs?v=20261231-18';
 import {createPlayerSearch} from './beta-player-search.mjs?v=20261231-18';
 import {createInkHistory,isInkUndoShortcut} from './beta-ink-history.mjs?v=20261231-17';
@@ -93,12 +94,12 @@ function position(){return Number.isFinite(audioEl.currentTime)?audioEl.currentT
 function canPlay(){return !!state.audioURL&&audioEl.readyState>=1&&duration()>0}
 function fmt(v){return formatTime(v)}
 function updateControls(){let d=duration(),p=position();$('drawToggle').disabled=!state.doc;$('playBtn').disabled=!canPlay();text('playBtn',audioEl.paused?'▶ Play':'Ⅱ Pause');$('seek').disabled=!canPlay();$('seek').max=d||0;if(!state.scrubbing)$('seek').value=p;text('cur',fmt(state.scrubbing?Number($('seek').value):p));text('duration',state.track?fmt(d):state.pdf?'PDF only':'0:00');updateTimelineMarker(p);updateScoreCursor();['rewind','stop','forward','loopBtn','countBtn'].forEach(id=>$(id).disabled=!canPlay());$('prevPage').disabled=!state.doc||state.activePage<=1;$('nextPage').disabled=!state.doc||state.activePage>=state.doc.numPages;$('autoBtn').classList.toggle('pressed',state.auto);text('autoBtn',state.auto?'Auto-sync on':'Auto-sync off');$('countBtn').classList.toggle('pressed',state.countIn);$('countTempoWrap').classList.toggle('hide',!state.countIn)}
-function startFrame(){cancelAnimationFrame(state.raf);let last=0;function frame(ts){if(state.view!=='player')return;if(state.loop&&!audioEl.paused&&position()>=state.b-.015)audioEl.currentTime=state.a;if(ts-last>=60){last=ts;updateControls();if(!audioEl.paused)syncToTime(false)}state.raf=requestAnimationFrame(frame)}state.raf=requestAnimationFrame(frame)}
+function startFrame(){cancelAnimationFrame(state.raf);let last=0;function frame(ts){if(state.view!=='player')return;if(state.loop&&!audioEl.paused&&position()>=state.b-.015)audioEl.currentTime=state.a;if(ts-last>=60){last=ts;updateControls();if(!audioEl.paused)syncToTime(false)}else if(!audioEl.paused)updateScoreCursor();state.raf=requestAnimationFrame(frame)}state.raf=requestAnimationFrame(frame)}
 function resetScrub(){state.scrubbing=false;state.scrubDirty=false;state.scrubPointer=null}
 function beginScrub(e){if(!canPlay()||(e.pointerType==='mouse'&&e.button!==0))return;state.scrubbing=true;state.scrubDirty=false;state.scrubPointer=e.pointerId}
 function handleSeekInput(e){if(state.scrubbing){state.scrubDirty=true;text('cur',fmt(Number(e.target.value)));return}seekTo(Number(e.target.value),true)}
 function finishScrub(e){if(!state.scrubbing||(e?.pointerId!=null&&state.scrubPointer!=null&&e.pointerId!==state.scrubPointer))return;let changed=state.scrubDirty,v=Number($('seek').value);resetScrub();if(changed)seekTo(v,true);else updateControls()}
-function seekTo(value,force=false){if(!canPlay())return;let v=clamp(seconds(value),0,duration());if(state.loop&&!audioEl.paused)v=clamp(v,state.a,Math.max(state.a,state.b-.03));audioEl.currentTime=v;state.lastPos=null;updateControls();syncToTime(force||true)}
+function seekTo(value,force=false){if(!canPlay())return;resetCursorHop();let v=clamp(seconds(value),0,duration());if(state.loop&&!audioEl.paused)v=clamp(v,state.a,Math.max(state.a,state.b-.03));audioEl.currentTime=v;state.lastPos=null;updateControls();syncToTime(force||true)}
 function cancelCount(){state.countToken++;if(audioEl.paused)text('playBtn','▶ Play')}
 let clickCtx=null;
 function tapClick(accent){try{if(!clickCtx)clickCtx=new (window.AudioContext||window.webkitAudioContext)();clickCtx.resume();let osc=clickCtx.createOscillator(),gain=clickCtx.createGain();osc.type='sine';osc.frequency.setValueAtTime(accent?1000:750,clickCtx.currentTime);gain.gain.setValueAtTime(.09,clickCtx.currentTime);gain.gain.exponentialRampToValueAtTime(.001,clickCtx.currentTime+.04);osc.connect(gain);gain.connect(clickCtx.destination);osc.start();osc.stop(clickCtx.currentTime+.045)}catch{}}
@@ -110,23 +111,39 @@ function setA(v){state.a=setLoopA(v,state.b);if(!audioEl.paused&&position()<stat
 function setB(v){state.b=setLoopB(v,state.a,duration());if(!audioEl.paused&&position()>=state.b)seekTo(state.a,true);updateLoopUI()}
 function updateLoopUI(){$('loopControls').classList.toggle('hide',!state.loop);$('loopBtn').classList.toggle('pressed',state.loop);text('loopBtn',state.loop?'A–B loop on':'A–B loop');let d=duration()||1;$('rangeA').max=d;$('rangeB').max=d;$('rangeA').value=state.a;$('rangeB').value=state.b;text('loopInfo','A '+fmt(state.a)+' · B '+fmt(state.b)+' · '+(state.b-state.a).toFixed(1)+'s');let l=state.a/d*100,r=state.b/d*100;$('loopShade').style.left=l+'%';$('loopShade').style.width=Math.max(0,r-l)+'%';$('flagA').style.left=l+'%';$('flagB').style.left=r+'%'}
 function applyZoom(v){state.zoom=clamp(Math.round(v/5)*5,25,175);score.style.setProperty('--score-width',state.zoom+'%');$('zoomRange').value=state.zoom;text('zoomValue',state.zoom+'%')}
-function setZoom(v,remember=true,anchor=captureScoreAnchor(.5)){cancelJump();applyZoom(v);if(remember){prefs.zoom[state.full?'full':'normal']=state.zoom;safely(()=>localStorage.setItem('dt-mtp-zoom',JSON.stringify(prefs.zoom)))}state.lastPos=null;refreshEditGuide();if(!restoreScoreAnchor(anchor)&&state.auto)syncToTime(true);rememberPlayerAnchor(true)}
+function setZoom(v,remember=true,anchor=captureScoreAnchor(.5)){resetCursorHop();cancelJump();applyZoom(v);if(remember){prefs.zoom[state.full?'full':'normal']=state.zoom;safely(()=>localStorage.setItem('dt-mtp-zoom',JSON.stringify(prefs.zoom)))}state.lastPos=null;refreshEditGuide();if(!restoreScoreAnchor(anchor)&&state.auto)syncToTime(true);rememberPlayerAnchor(true)}
 function fitPage(){const anchor=captureScoreAnchor(.5);let p=state.pages.get(anchor?.page||state.activePage);if(!p)return;const r=p.div.getBoundingClientRect(),available=Math.max(1,score.clientHeight-16);const best=clamp(Math.floor((state.zoom*available/Math.max(1,r.height))/5)*5,25,100);setZoom(best,true,anchor)}
 function applyScoreTheme(){score.classList.toggle('score-dark',prefs.dark);text('scoreThemeBtn',prefs.dark?'Light theme':'Dark theme');$('scoreThemeBtn').classList.toggle('pressed',prefs.dark);$('scoreThemeBtn').setAttribute('aria-pressed',String(prefs.dark))}
 function toggleScoreTheme(){prefs.dark=!prefs.dark;safely(()=>localStorage.setItem('dt-mtp-dark-score',prefs.dark?'1':'0'));applyScoreTheme()}
 // Cursor points are page-relative and timestamped independently of scrolling lines.
-let lineCursorElement=null,lineCursorPage=null,lineCursorPoint=null;
+let lineCursorElement=null,lineCursorPage=null,lineCursorPoint=null,lineCursorAnimation=null,lineCursorTime=-Infinity;
+function cancelCursorHop(){lineCursorAnimation?.cancel();lineCursorAnimation=null}
+function resetCursorHop(){cancelCursorHop();lineCursorTime=-Infinity;lineCursorPoint=null}
 function cursorReady(){return !!(state.doc&&state.track&&state.pdf&&canPlay()&&state.markers.length)}
 function updateScoreCursor(){
  const available=cursorReady(),button=$('scoreCursorBtn');button.disabled=!available;button.setAttribute('aria-pressed',String(prefs.cursor));button.classList.toggle('pressed',prefs.cursor);
  const label=prefs.cursor?'Cursor on':'Show cursor';if(button.textContent!==label)button.textContent=label;
  const timing=state.cursorEdit&&state.cursorPhase==='timing';
- const point=available&&(prefs.cursor||timing)&&!state.markerEdit&&!state.drawMode&&!state.inkGesture&&(!state.cursorEdit||timing)?cursorAt(timing?state.cursorTimedDraft:state.cursorPoints,position()):null;
+ const points=timing?state.cursorTimedDraft:state.cursorPoints,time=position();
+ const point=available&&(prefs.cursor||timing)&&!state.markerEdit&&!state.drawMode&&!state.inkGesture&&(!state.cursorEdit||timing)?cursorAt(points,time):null;
  const page=point&&state.pages.get(point.page);
- if(!page){lineCursorElement?.remove();lineCursorPage=null;lineCursorPoint=null;return}
+ if(!page){resetCursorHop();lineCursorElement?.remove();lineCursorPage=null;return}
  if(!lineCursorElement){lineCursorElement=node('div',null,'pdf-playback-cursor');lineCursorElement.setAttribute('aria-hidden','true')}
- if(lineCursorPage!==page.div||!lineCursorElement.isConnected){page.div.append(lineCursorElement);lineCursorPage=page.div;lineCursorPoint=null}
- if(lineCursorPoint!==point){lineCursorPoint=point;lineCursorElement.style.left='clamp(7px, '+point.x*100+'%, calc(100% - 7px))';lineCursorElement.style.top='clamp(7px, '+point.y*100+'%, calc(100% - 7px))'}
+ const samePage=lineCursorPage===page.div&&lineCursorElement.isConnected,changed=lineCursorPoint!==point||!samePage;
+ const animate=changed&&!timing&&!audioEl.paused&&!audioEl.seeking&&!state.scrubbing&&typeof lineCursorElement.animate==='function'&&!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches&&isSequentialHop(points,lineCursorPoint,point,time,lineCursorTime);
+ if(!changed){if(audioEl.paused||audioEl.seeking||state.scrubbing)cancelCursorHop();lineCursorTime=time;return}
+ // Capture the on-screen location before cancelling a prior hop. This makes
+ // a rapid subsequent point start at the visible dot, not a stale endpoint.
+ const previousRect=animate&&samePage?lineCursorElement.getBoundingClientRect():null;
+ cancelCursorHop();
+ if(!samePage){page.div.append(lineCursorElement);lineCursorPage=page.div}
+ lineCursorPoint=point;lineCursorTime=time;
+ lineCursorElement.style.left='clamp(7px, '+point.x*100+'%, calc(100% - 7px))';lineCursorElement.style.top='clamp(7px, '+point.y*100+'%, calc(100% - 7px))';
+ if(animate){
+  const ms=cursorHopDuration(points,point,time,state.rate||1);
+  if(ms){const targetRect=lineCursorElement.getBoundingClientRect(),dx=previousRect?previousRect.left-targetRect.left:0,dy=previousRect?previousRect.top-targetRect.top:0;lineCursorAnimation=lineCursorElement.animate(cursorHopFrames(dx,dy,samePage),{duration:ms,easing:'cubic-bezier(.2,.6,.3,1)',fill:'none'});}
+ }
+
 }
 function toggleScoreCursor(){prefs.cursor=!prefs.cursor;safely(()=>localStorage.setItem('dt-mtp-score-cursor',prefs.cursor?'1':'0'));updateScoreCursor()}
 function cursorDraft(){return state.cursorDraft??state.cursorPoints}
@@ -143,6 +160,7 @@ function renderCursorPoints(){
  $('cursorPlacement').classList.toggle('pressed',placement);$('cursorTiming').classList.toggle('pressed',!placement);$('cursorPlacement').disabled=!canEdit;$('cursorTiming').disabled=!canEdit||!points.length;
  $('cursorAlignment').disabled=!canEdit||!placement;$('cursorAlignment').hidden=!placement;
  text('cursorAlignmentStatus',placement?(state.cursorAlignment?'Locked to current staff row · P'+state.cursorAlignment.page:'Next click sets a new staff row'):'');
+ $('cursorSpacingTools').hidden=!editing||!placement;$('cursorSpacing').disabled=!canEdit||!placement;$('cursorSpaceNext').disabled=!canEdit||!placement||!state.cursorAlignment||!points.length;
  $('cursorMarkNext').hidden=placement;$('cursorMarkNext').disabled=!canEdit||next<0;text('cursorMarkNext',next<0?'All points timed':'Mark next point (T) · #'+(next+1));
  $('cursorRecordSelected').hidden=placement;$('cursorRecordSelected').disabled=!canEdit||!selected;
  $('cursorResetTimes').hidden=placement;$('cursorResetTimes').disabled=!canEdit||!progress.timed;
@@ -161,7 +179,7 @@ function renderCursorPoints(){
  const details=$('cursorSelectedFields');details.hidden=!editing||!selected;details.replaceChildren();
  if(editing&&selected){
   const index=state.cursorSelected;
-  const adjust=(k,v)=>{if(!canEdit||!Number.isFinite(v))return;const copy=cursorDraft().map((p,i)=>i===index?{...p,[k]:v}:p);commitCursorDraft(copy,index)};
+  const adjust=(k,v)=>{if(!canEdit||!Number.isFinite(v))return;const copy=cursorDraft().map((p,i)=>i===index?{...p,[k]:v}:p);if(placement&&index===copy.length-1&&state.cursorAlignment&&(k==='page'||k==='y'))state.cursorAlignment={page:copy[index].page,y:copy[index].y};commitCursorDraft(copy,index)};
   if(placement)details.append(field('Page',selected.page,1,state.doc.numPages,1,v=>adjust('page',clamp(Math.round(v),1,state.doc.numPages))),field('X %',(selected.x*100).toFixed(2),0,100,'.1',v=>adjust('x',clamp(v/100,0,1))),field('Y %',(selected.y*100).toFixed(2),0,100,'.1',v=>adjust('y',clamp(v/100,0,1))));
   else {const t=node('label','Time (seconds)','tiny'),input=document.createElement('input');input.type='number';input.min=0;input.max=duration();input.step='.01';input.value=selected.time===null?'':selected.time.toFixed(3);input.setAttribute('aria-label','Selected cursor time (seconds)');input.onchange=()=>{if(input.value.trim()!=='')recordPlannedCursor(index,Number(input.value));else renderCursorPoints()};t.append(input);details.append(t);const reset=btn('Clear selected time',()=>{if(!canEdit)return;const copy=cursorDraft().map((p,i)=>i===index?{...p,time:null}:p);commitCursorDraft(copy,index)});reset.disabled=!canEdit||selected.time===null;details.append(reset)}
  }
@@ -173,7 +191,7 @@ function setCursorPass(pass){
  if(pass==='placement'){audioEl.pause();cancelCount();cancelJump();state.auto=false;state.cursorAlignment=null;}
  else {if(state.loop){state.loop=false;updateLoopUI();toast('A–B loop disabled for cursor timing.')}state.auto=true;const next=pendingCursorIndex(cursorDraft());if(next>=0)state.cursorSelected=next;syncToTime(true);}
  renderCursorPoints();updateControls();
- cursorEditorStatus(pass==='placement'?'Click the score in reading order. First click locks the staff row; choose Set new alignment for the next row.':'Play audio; press T at each planned point. Seek or pause for corrections. Existing scroll lines remain unchanged.');
+ cursorEditorStatus(pass==='placement'?'Click the score in reading order. First click locks the staff row. Set spacing and press R to repeat; choose Set new alignment for the next row.':'Play audio; press T at each planned point. Seek or pause for corrections. Existing scroll lines remain unchanged.');
 }
 function toggleCursorEdit(){
  if(state.role!=='director'||!cursorReady()||state.savingSync)return;
@@ -194,6 +212,13 @@ function addCursorPoint(event,page){
  const planned=planCursorPoint(cursorDraft(),{page,x:clamp((event.clientX-r.left)/r.width,0,1),y:clamp((event.clientY-r.top)/r.height,0,1)},state.cursorAlignment);
  state.cursorAlignment=planned.alignment;commitCursorDraft(planned.points,planned.points.length-1);
  cursorEditorStatus('Planned point #'+planned.points.length+' · position saved in draft, timestamp pending.');
+}
+function addSpacedCursorPoint(){
+ if(state.role!=='director'||!state.cursorEdit||state.cursorPhase!=='placement'||state.savingSync||!cursorReady())return;
+ const result=planSpacedCursorPoint(cursorDraft(),state.cursorAlignment,Number($('cursorSpacing').value));
+ if(!result.ok){cursorEditorStatus(result.error);toast(result.error);return}
+ state.cursorAlignment=result.alignment;commitCursorDraft(result.points,result.points.length-1);
+ cursorEditorStatus('Planned point #'+result.points.length+' · position saved in draft, timestamp pending.');
 }
 function movePlannedCursor(index,to){
  if(state.role!=='director'||!state.cursorEdit||state.cursorPhase!=='placement'||state.savingSync)return;
@@ -289,7 +314,7 @@ function resizePlayerLayout(){
 }
 function togglePlayerFullscreen(full=!state.full){
  if(state.view!=='player'||state.full===full)return;
- const anchor=captureScoreAnchor(.5);cancelJump();playerSearch.close();state.full=full;applyPlayerLayout();
+ const anchor=captureScoreAnchor(.5);resetCursorHop();cancelJump();playerSearch.close();state.full=full;applyPlayerLayout();
  // Existing drawer remains in its open/closed state in both layouts. It is
  // absolutely positioned over the score so it never changes the PDF width.
  applyZoom(state.zoom);setCentreSpace(state.markerEdit||state.mode==='jump'&&state.markers.length>0);refreshEditGuide();
@@ -412,8 +437,8 @@ function openEmptyPlayer(){
 }
 function nav(which,loadManagement=true){if(which==='player')return openEmptyPlayer();if(state.savingSync){toast('Wait for sync saving to finish.');return}if(!confirmLeave())return false;if(['accounts','students','assignments'].includes(which)&&!management.allowed(which))return false;const returning=state.view==='player'&&which==='library';const master=returning&&state.role==='director'&&!state.local&&state.syncedMasterId===state.track?.id?state.catalogue.byId.get(state.syncedMasterId):null;showView(which);if(returning)renderLibrary();if(master){bulkSync.reviewAfterSave(master,matchingVersions(master,state.catalogue))}if(loadManagement&&['accounts','students','assignments'].includes(which))management.open(which);return true}
 $('navHome').onclick=()=>nav('home');$('navLibrary').onclick=()=>nav('library');$('navPlayer').onclick=()=>nav('player');$('connectDrive').onclick=()=>connectDrive();$('homeConnect').onclick=()=>state.authSession&&authClient.session?nav('library'):connectDrive();$('teacherGoogle').onclick=()=>{};$('navAccounts').onclick=()=>nav('accounts');$('navStudents').onclick=()=>nav('students');$('navAssignments').onclick=()=>nav('assignments');$('disconnect').onclick=()=>{if(state.savingSync){toast('Wait for saving to finish.');return}if(confirmLeave())disconnect()};$('localButton').onclick=localDialog;$('libLocal').onclick=localDialog;$('refreshLibrary').onclick=()=>{if(state.token||state.authSession)loadCatalogue().catch(e=>toast(e.message));else connectDrive()};$('search').oninput=songLibrary.scheduleSearch;$('instrument').onchange=renderLibrary;$('backToLibrary').onclick=()=>nav('library');
-$('playBtn').onclick=togglePlay;$('stop').onclick=stopPlayback;$('rewind').onclick=()=>seekTo(position()-5,true);$('forward').onclick=()=>seekTo(position()+5,true);$('seek').onpointerdown=beginScrub;$('seek').oninput=handleSeekInput;$('seek').onchange=finishScrub;$('seek').onblur=finishScrub;window.addEventListener('pointerup',finishScrub);window.addEventListener('pointercancel',finishScrub);window.addEventListener('blur',finishScrub);$('speed').onchange=setRate;$('autoBtn').onclick=()=>{state.auto=!state.auto;if(!state.auto)cancelJump();if(state.auto&&state.markerEdit)state.markerEdit=false;updateControls();renderMarkers();if(state.auto)syncToTime(true)};$('loopBtn').onclick=toggleLoop;$('rangeA').oninput=e=>setA(Number(e.target.value));$('rangeB').oninput=e=>setB(Number(e.target.value));$('setA').onclick=()=>setA(position());$('setB').onclick=()=>setB(position());$('jumpA').onclick=()=>seekTo(state.a,true);$('countBtn').onclick=()=>{state.countIn=!state.countIn;updateControls();if(state.countIn)toast('Count-in: 4 beats. Set the BPM next to the button.')};$('zoomOut').onclick=()=>setZoom(state.zoom-5);$('zoomIn').onclick=()=>setZoom(state.zoom+5);$('zoomRange').oninput=e=>setZoom(Number(e.target.value));$('fitWidth').onclick=()=>setZoom(100);$('fitPage').onclick=fitPage;$('fullBtn').onclick=()=>togglePlayerFullscreen();$('exitPlayerBtn').onclick=exitPlayer;$('fullSyncToggle').onclick=()=>setFullSyncDrawer(!state.fullSyncOpen);$('closeFullSync').onclick=()=>setFullSyncDrawer(false);$('scoreThemeBtn').onclick=toggleScoreTheme;$('scoreCursorBtn').onclick=toggleScoreCursor;$('drawToggle').onclick=()=>setDrawMode(!state.drawMode);$('inkRed').onclick=()=>selectInkTool('red');$('inkBlack').onclick=()=>selectInkTool('black');$('inkWhite').onclick=()=>selectInkTool('white');$('inkEraser').onclick=()=>selectInkTool('eraser');$('inkSize').onchange=e=>{state.inkSize=clamp(Number(e.target.value)||0,0,INK_WIDTHS.length-1);refreshInkTools()};$('inkUndo').onclick=undoInk;$('inkClear').onclick=clearInk;$('inkDone').onclick=()=>setDrawMode(false);$('prevPage').onclick=()=>manualPage(-1);$('nextPage').onclick=()=>manualPage(1);$('cursorEdit').onclick=toggleCursorEdit;$('cursorPlacement').onclick=()=>setCursorPass('placement');$('cursorTiming').onclick=()=>setCursorPass('timing');$('cursorAlignment').onclick=()=>{if(state.cursorEdit&&state.cursorPhase==='placement'&&!state.savingSync){state.cursorAlignment=null;renderCursorPoints()}};$('cursorMarkNext').onclick=markNextCursor;$('cursorRecordSelected').onclick=()=>recordPlannedCursor(state.cursorSelected);$('cursorResetTimes').onclick=()=>{if(state.role==='director'&&state.cursorEdit&&state.cursorPhase==='timing'&&!state.savingSync&&confirm('Clear every cursor timestamp and record again? The planned positions and saved scroll sync lines stay unchanged.')){commitCursorDraft(cursorDraft().map(p=>({...p,time:null})),0);cursorEditorStatus('All draft timestamps cleared. Start recording at point #1.')}};$('cursorSave').onclick=saveCursorPoints;$('cursorClear').onclick=clearCursorPoints;$('markerMode').onclick=toggleMarkerMode;$('addMarker').onclick=markAtPlayhead;$('clearMarkers').onclick=()=>{if(!state.cursorEdit&&!state.cursorDirty&&state.role==='director'&&confirm('Clear the current Pro marker list? This does not alter the old Trainer.')){state.markers=[];state.dirty=true;renderMarkers()}};$('saveMarkers').onclick=saveSync;
-audioEl.addEventListener('play',()=>{updateControls();startFrame()});audioEl.addEventListener('pause',updateControls);audioEl.addEventListener('timeupdate',()=>{if(state.loop&&!audioEl.paused&&position()>=state.b)audioEl.currentTime=state.a;updateControls()});audioEl.addEventListener('ended',()=>{if(state.loop&&canPlay()){audioEl.currentTime=state.a;audioEl.play().catch(()=>{});}updateControls()});audioEl.addEventListener('seeked',()=>syncToTime(true));
+$('playBtn').onclick=togglePlay;$('stop').onclick=stopPlayback;$('rewind').onclick=()=>seekTo(position()-5,true);$('forward').onclick=()=>seekTo(position()+5,true);$('seek').onpointerdown=beginScrub;$('seek').oninput=handleSeekInput;$('seek').onchange=finishScrub;$('seek').onblur=finishScrub;window.addEventListener('pointerup',finishScrub);window.addEventListener('pointercancel',finishScrub);window.addEventListener('blur',finishScrub);$('speed').onchange=setRate;$('autoBtn').onclick=()=>{state.auto=!state.auto;if(!state.auto)cancelJump();if(state.auto&&state.markerEdit)state.markerEdit=false;updateControls();renderMarkers();if(state.auto)syncToTime(true)};$('loopBtn').onclick=toggleLoop;$('rangeA').oninput=e=>setA(Number(e.target.value));$('rangeB').oninput=e=>setB(Number(e.target.value));$('setA').onclick=()=>setA(position());$('setB').onclick=()=>setB(position());$('jumpA').onclick=()=>seekTo(state.a,true);$('countBtn').onclick=()=>{state.countIn=!state.countIn;updateControls();if(state.countIn)toast('Count-in: 4 beats. Set the BPM next to the button.')};$('zoomOut').onclick=()=>setZoom(state.zoom-5);$('zoomIn').onclick=()=>setZoom(state.zoom+5);$('zoomRange').oninput=e=>setZoom(Number(e.target.value));$('fitWidth').onclick=()=>setZoom(100);$('fitPage').onclick=fitPage;$('fullBtn').onclick=()=>togglePlayerFullscreen();$('exitPlayerBtn').onclick=exitPlayer;$('fullSyncToggle').onclick=()=>setFullSyncDrawer(!state.fullSyncOpen);$('closeFullSync').onclick=()=>setFullSyncDrawer(false);$('scoreThemeBtn').onclick=toggleScoreTheme;$('scoreCursorBtn').onclick=toggleScoreCursor;$('drawToggle').onclick=()=>setDrawMode(!state.drawMode);$('inkRed').onclick=()=>selectInkTool('red');$('inkBlack').onclick=()=>selectInkTool('black');$('inkWhite').onclick=()=>selectInkTool('white');$('inkEraser').onclick=()=>selectInkTool('eraser');$('inkSize').onchange=e=>{state.inkSize=clamp(Number(e.target.value)||0,0,INK_WIDTHS.length-1);refreshInkTools()};$('inkUndo').onclick=undoInk;$('inkClear').onclick=clearInk;$('inkDone').onclick=()=>setDrawMode(false);$('prevPage').onclick=()=>manualPage(-1);$('nextPage').onclick=()=>manualPage(1);$('cursorEdit').onclick=toggleCursorEdit;$('cursorPlacement').onclick=()=>setCursorPass('placement');$('cursorTiming').onclick=()=>setCursorPass('timing');$('cursorAlignment').onclick=()=>{if(state.cursorEdit&&state.cursorPhase==='placement'&&!state.savingSync){state.cursorAlignment=null;renderCursorPoints()}};$('cursorSpaceNext').onclick=addSpacedCursorPoint;$('cursorSpacing').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('cursorSpacing').blur()}});$('cursorMarkNext').onclick=markNextCursor;$('cursorRecordSelected').onclick=()=>recordPlannedCursor(state.cursorSelected);$('cursorResetTimes').onclick=()=>{if(state.role==='director'&&state.cursorEdit&&state.cursorPhase==='timing'&&!state.savingSync&&confirm('Clear every cursor timestamp and record again? The planned positions and saved scroll sync lines stay unchanged.')){commitCursorDraft(cursorDraft().map(p=>({...p,time:null})),0);cursorEditorStatus('All draft timestamps cleared. Start recording at point #1.')}};$('cursorSave').onclick=saveCursorPoints;$('cursorClear').onclick=clearCursorPoints;$('markerMode').onclick=toggleMarkerMode;$('addMarker').onclick=markAtPlayhead;$('clearMarkers').onclick=()=>{if(!state.cursorEdit&&!state.cursorDirty&&state.role==='director'&&confirm('Clear the current Pro marker list? This does not alter the old Trainer.')){state.markers=[];state.dirty=true;renderMarkers()}};$('saveMarkers').onclick=saveSync;
+audioEl.addEventListener('play',()=>{updateControls();startFrame()});audioEl.addEventListener('pause',updateControls);audioEl.addEventListener('timeupdate',()=>{if(state.loop&&!audioEl.paused&&position()>=state.b)audioEl.currentTime=state.a;updateControls()});audioEl.addEventListener('ended',()=>{if(state.loop&&canPlay()){audioEl.currentTime=state.a;audioEl.play().catch(()=>{});}updateControls()});audioEl.addEventListener('seeking',resetCursorHop);audioEl.addEventListener('seeked',()=>{resetCursorHop();updateScoreCursor();syncToTime(true)});
 function stepSpeed(delta){if(!canPlay())return;let s=$('speed');s.selectedIndex=clamp(s.selectedIndex+delta,0,s.options.length-1);setRate()}
 document.addEventListener('keydown',e=>{
  if(state.view!=='player'||$('modal').childElementCount)return;
@@ -430,6 +455,7 @@ document.addEventListener('keydown',e=>{
   case 's':e.preventDefault();if(!e.repeat)stopPlayback();break;
   case 'arrowleft':e.preventDefault();seekTo(position()-5,true);break;
   case 'arrowright':e.preventDefault();seekTo(position()+5,true);break;
+  case 'r':if(state.cursorEdit&&state.cursorPhase==='placement'){e.preventDefault();if(!e.repeat)addSpacedCursorPoint()}break;
   case 't':if(state.cursorEdit&&state.cursorPhase==='timing'){e.preventDefault();if(!e.repeat)markNextCursor()}break;
   case 'q':if(state.markerEdit&&!isSeek){e.preventDefault();if(!e.repeat)markAtPlayhead()}break;
   case 'c':e.preventDefault();if(!e.repeat)$('countBtn').click();break;
