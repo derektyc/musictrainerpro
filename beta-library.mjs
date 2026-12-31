@@ -1,20 +1,26 @@
 // Original Trainer workspace-compatible library. All asset IDs remain stable.
 import {kind,validId,cacheKey,buildCatalogue} from './beta-core.mjs?v=20261229-1';
 const id=x=>x==null||x===''?null:String(x);
-const alpha=(a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true,sensitivity:'base'});
+const libraryCollator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+const alpha=(a,b)=>libraryCollator.compare(a.name,b.name);
 const clean=s=>{s=String(s||'').trim();if(!s||/[\/\\\0]/.test(s)||s==='.'||s==='..')throw Error('Enter a valid name without slashes.');return s};
 const equalName=(a,b)=>String(a).localeCompare(String(b),undefined,{sensitivity:'base'})===0;
 export const workspaceOK=w=>w?.format==='DT Music Trainer Cloud Workspace'&&Array.isArray(w.files)&&Array.isArray(w.folders);
+// One sorted, indexed snapshot per catalogue / workspace pair. A search only filters it.
 export function libraryModel(catalogue,workspace){
- const folders=(workspace?.folders||[]).map(f=>({...f,key:id(f.id),parent:id(f.parentId)})).filter(f=>f.key!=null);
+ const folders=(workspace?.folders||[]).map(f=>({...f,key:id(f.id),parent:id(f.parentId)})).filter(f=>f.key!=null).sort(alpha);
  const map=new Map(folders.map(f=>[f.key,f])),records=new Map((workspace?.files||[]).map(f=>[f.driveFileId,f]));
- const files=[...catalogue.audio,...catalogue.pdfs].map(f=>({...f,parent:map.has(id(records.get(f.id)?.folderId))?id(records.get(f.id).folderId):null,record:records.get(f.id)}));
- const chain=k=>{let p=[],seen=new Set;while(k!=null&&map.has(k)&&!seen.has(k)){seen.add(k);let f=map.get(k);p.unshift(f);k=f.parent}return p};
- const within=(k,scope)=>scope===null||k===scope||chain(k).some(f=>f.key===scope);
- const path=k=>['Library',...chain(k).map(f=>f.name)].join(' / ');
+ const files=[...catalogue.audio,...catalogue.pdfs].map(f=>({...f,parent:map.has(id(records.get(f.id)?.folderId))?id(records.get(f.id).folderId):null,record:records.get(f.id)})).sort(alpha);
+ const chainCache=new Map(),pathCache=new Map(),ancestorCache=new Map();
+ const chain=k=>{if(chainCache.has(k))return chainCache.get(k);let p=[],seen=new Set,current=k;while(current!=null&&map.has(current)&&!seen.has(current)){seen.add(current);let f=map.get(current);p.unshift(f);current=f.parent}chainCache.set(k,p);return p};
+ const path=k=>{if(!pathCache.has(k))pathCache.set(k,['Library',...chain(k).map(f=>f.name)].join(' / '));return pathCache.get(k)};
+ const ancestors=k=>{if(!ancestorCache.has(k))ancestorCache.set(k,new Set(chain(k).map(f=>f.key)));return ancestorCache.get(k)};
+ const within=(k,scope)=>scope===null||k===scope||ancestors(k).has(scope);
+ const haystack=f=>[f.name,path(f.parent),f.instrument,f.trackType].join(' ').toLowerCase();
+ const folderIndex=folders.map(f=>({f,hay:haystack(f)})),fileIndex=files.map(f=>({f,hay:haystack(f)}));
  function visible(scope,q='',instrument=''){
-  q=q.trim().toLowerCase();let match=(f,folder)=>!q||[f.name,folder, f.instrument,f.trackType].join(' ').toLowerCase().includes(q);
-  return {folders:folders.filter(f=>(q?f.key!==scope&&within(f.parent,scope):f.parent===scope)&&match(f,path(f.parent))).sort(alpha),files:files.filter(f=>(q?within(f.parent,scope):f.parent===scope)&&(!instrument||f.instrument===instrument)&&match(f,path(f.parent))).sort(alpha)};
+  q=q.trim().toLowerCase();
+  return {folders:folderIndex.filter(({f,hay})=>(q?f.key!==scope&&within(f.parent,scope):f.parent===scope)&&(!q||hay.includes(q))).map(({f})=>f),files:fileIndex.filter(({f,hay})=>(q?within(f.parent,scope):f.parent===scope)&&(!instrument||f.instrument===instrument)&&(!q||hay.includes(q))).map(({f})=>f)};
  }
  return {folders,map,files,chain,within,path,visible};
 }
@@ -55,6 +61,7 @@ function button(s,cb,cls='secondary'){let b=el('button',s,cls);b.type='button';b
 export function createSongLibrary(ctx){
  const {state,$,drive,exact,fileJson,loadCatalogue,pdfFor,openTrack,idbGet,toast,API,UPLOAD,LEGACY_MANIFEST,authClient,assignResource,downloadResource,matchingVersions,openBulkSync}=ctx;
  let scope=null,selection=new Map(),busy=false,lastAccount=null,visible=[];
+ let modelCache=null,modelCatalogue=null,modelWorkspace=null,renderEpoch=0,renderFrame=0,searchTimer=0,searchPending=false,pdfDefaults=new Map(),pdfCatalogue=null,pdfPro=null,cacheChecks=new Map();
  const key=e=>e.type+':'+e.key;
  const canManage=()=>!!(state.account&&state.role==='director'&&state.authSession&&authClient.session&&workspaceOK(state.workspace)&&authClient.supportsManagement);
  function assertManage(){if(!canManage())throw Error('Teacher Google Drive access and a valid original workspace are required.')}
@@ -62,7 +69,22 @@ export function createSongLibrary(ctx){
  async function action(fn){if(!canManage()){toast('Director access required.');return}if(busy)return;busy=true;render();try{await fn();selection.clear();await loadCatalogue();toast('Library updated')}catch(e){toast(e.message)}finally{busy=false;render()}}
  function payload(entries){return entries.map(x=>({type:x.type,id:x.key}))}
  async function mutate(operation,extra){await authClient.director('libraryMutate',{operation,expectedRevision:state.workspaceRevision,...extra})}
- function model(){return libraryModel(state.catalogue,state.workspace)}
+ function model(){if(modelCatalogue!==state.catalogue||modelWorkspace!==state.workspace||!modelCache){modelCatalogue=state.catalogue;modelWorkspace=state.workspace;modelCache=libraryModel(modelCatalogue,modelWorkspace);}return modelCache}
+ function defaultPdf(f){if(pdfCatalogue!==state.catalogue||pdfPro!==state.pro){pdfCatalogue=state.catalogue;pdfPro=state.pro;pdfDefaults.clear()}if(!pdfDefaults.has(f.id))pdfDefaults.set(f.id,pdfFor(f));return pdfDefaults.get(f.id)}
+ function lazyScoreSelect(f){
+  const select=el('select');select.setAttribute('aria-label','Score for '+f.name);const selectedId=defaultPdf(f),selected=state.catalogue.byId.get(selectedId);
+  const label=p=>p.folder?p.name+' · '+p.folder:p.name;
+  select.append(new Option('No PDF — audio only',''));if(selected?.kind==='pdf')select.append(new Option(label(selected),selected.id));select.value=selected?.id||'';
+  let loaded=false;const expand=()=>{if(loaded)return;loaded=true;let value=select.value,frag=document.createDocumentFragment();frag.append(new Option('No PDF — audio only',''));for(let p of state.catalogue.pdfs)frag.append(new Option(label(p),p.id));select.replaceChildren(frag);select.value=value;};
+  select.addEventListener('pointerdown',expand,{once:true});select.addEventListener('focus',expand,{once:true});select.addEventListener('keydown',expand,{once:true});
+  return select;
+ }
+ function checkCache(f,meta){if(!state.account)return;let k=cacheKey(state.account,f);if(!cacheChecks.has(k))cacheChecks.set(k,idbGet(k).then(rec=>!!rec?.blob).catch(()=>false));cacheChecks.get(k).then(found=>{if(found&&meta.isConnected)meta.textContent=meta.textContent.replace('Google Drive','Cached in browser')});}
+ function cancelRender(){renderEpoch++;if(renderFrame)cancelAnimationFrame(renderFrame);renderFrame=0;}
+ function scheduleSearch(){
+  clearTimeout(searchTimer);cancelRender();searchPending=true;refreshBar();$('audioRows').setAttribute('aria-busy','true');
+  searchTimer=setTimeout(()=>{searchTimer=0;searchPending=false;render(true)},110);
+ }
  function create(){let name=prompt('New folder name');if(name?.trim())action(()=>mutate('createFolder',{name,parentId:scope}))}
  function rename(e){let f=e.type==='folder'?model().map.get(e.key):state.catalogue.byId.get(e.key);let name=prompt('Rename '+e.type,f?.name||'');if(name?.trim())action(()=>mutate('rename',{items:payload([e]),name}))}
  function editMeta(e,field){let f=state.catalogue.byId.get(e.key);let value=prompt(field==='instrument'?'Instrument (blank = automatic)':'Track version (blank = automatic)',f?.[field]||'');if(value!==null)action(()=>mutate('metadata',{items:payload([e]),field,value:value.trim()}))}
@@ -79,24 +101,31 @@ export function createSongLibrary(ctx){
  function navigate(k){scope=k;selection.clear();$('search').value='';render()}
  function audioSelection(){return selected().filter(e=>e.type==='file').map(e=>state.catalogue.byId.get(e.key)).filter(f=>f?.kind==='audio')}
  function selectMatching(anchor){if(!canManage()||!anchor)return;let matches=matchingVersions(anchor,state.catalogue);selection.clear();for(let f of matches){let e={type:'file',key:f.id};selection.set(key(e),e)}render();toast(matches.length+' matching version(s) selected')}
- function refreshBar(){let n=selection.size;$('librarySelection').textContent=n?n+' selected':visible.length+' items';$('libraryBulkMove').disabled=busy||!n;$('libraryBulkDelete').disabled=busy||!n;$('librarySelectAll').disabled=busy||!visible.length;$('libraryClear').disabled=!n;let count=audioSelection().length;$('libraryMatchVersions').disabled=busy||!count;$('libraryBulkSync').disabled=busy||count<2;}
- function render(){
- let m=model();if(lastAccount!==state.account){lastAccount=state.account;scope=null;selection.clear()}if(scope!=null&&!m.map.has(scope))scope=null;
- let current=$('instrument').value,insts=[...new Set(state.catalogue.audio.map(f=>f.instrument).filter(Boolean))].sort();$('instrument').replaceChildren(new Option('All instruments',''),...insts.map(x=>new Option(x,x)));$('instrument').value=insts.includes(current)?current:'';
+ function refreshBar(){let n=selection.size;$('librarySelection').textContent=n?n+' selected':visible.length+' items';$('libraryBulkMove').disabled=busy||!n;$('libraryBulkDelete').disabled=busy||!n;$('librarySelectAll').disabled=busy||searchPending||!visible.length;$('libraryClear').disabled=!n;let count=audioSelection().length;$('libraryMatchVersions').disabled=busy||!count;$('libraryBulkSync').disabled=busy||count<2;}
+ function render(fromSearch=false){
+ clearTimeout(searchTimer);searchTimer=0;searchPending=false;cancelRender();if(!fromSearch)cacheChecks.clear();const epoch=renderEpoch;let m=model();if(lastAccount!==state.account){lastAccount=state.account;scope=null;selection.clear();pdfDefaults.clear();cacheChecks.clear()}if(scope!=null&&!m.map.has(scope))scope=null;
+ let current=$('instrument').value,insts=[...new Set(state.catalogue.audio.map(f=>f.instrument).filter(Boolean))].sort(),signature=JSON.stringify(insts);if($('instrument').dataset.signature!==signature){$('instrument').replaceChildren(new Option('All instruments',''),...insts.map(x=>new Option(x,x)));$('instrument').dataset.signature=signature;$('instrument').value=insts.includes(current)?current:'';}
  $('audioBadge').textContent=state.catalogue.audio.length+' audio';$('pdfBadge').textContent=state.catalogue.pdfs.length+' PDFs';$('libraryManage').hidden=!canManage();$('libraryBulk').hidden=!canManage();$('libraryDrop').hidden=!canManage();$('search').placeholder='Search '+m.path(scope)+' and subfolders…';
  for(let b of $('libraryManage').querySelectorAll('button,input'))b.disabled=busy;
  let bc=$('libraryBreadcrumb');bc.replaceChildren(button('Library',()=>navigate(null),'linkbtn'));for(let f of m.chain(scope)){bc.append(el('span','›','muted'),button(f.name,()=>navigate(f.key),'linkbtn'))}
- const q=$('search').value,{folders,files}=m.visible(scope,q,$('instrument').value),rows=$('audioRows');rows.replaceChildren();visible=[];
- function row(e,icon,name,meta,main,extra=[]){let div=el('div',null,'library-row'),check=document.createElement('input');check.type='checkbox';check.setAttribute('aria-label','Select '+name);check.checked=selection.has(key(e));check.hidden=!canManage();check.disabled=busy;check.onchange=()=>{if(check.checked)selection.set(key(e),e);else selection.delete(key(e));refreshBar();div.classList.toggle('selected-row',check.checked)};div.classList.toggle('selected-row',check.checked);let detail=el('div',null,'library-row-detail');detail.append(el('b',name),meta);let controls=el('div',null,'actions');controls.append(...main);if(canManage())controls.append(...extra,button('Move',()=>move([e])),button('Rename',()=>rename(e)),button('Delete',()=>remove([e]),'danger'));for(let b of controls.querySelectorAll('button,select'))b.disabled=busy;div.append(check,el('span',icon,'library-icon'),detail,controls);visible.push(e);rows.append(div);return div}
- for(let f of folders){let e={type:'folder',key:f.key};row(e,'📁',f.name,el('small',q?m.path(f.parent):'Folder','muted'),[button('Open',()=>navigate(f.key),'primary')])}
- for(let f of files){let e={type:'file',key:f.id},meta=el('small',[f.kind==='audio'?'Audio':'PDF',bytes(f.size),f.instrument,f.trackType,q?m.path(f.parent):null].filter(Boolean).join(' · ')+' · Google Drive','muted'),main=[];
- if(f.kind==='audio'){let select=el('select');select.setAttribute('aria-label','Score for '+f.name);select.append(new Option('No PDF — audio only',''),...state.catalogue.pdfs.map(p=>new Option(p.folder?p.name+' · '+p.folder:p.name,p.id)));select.value=pdfFor(f);main.push(select,button('Load in Player',()=>openTrack(f,state.catalogue.byId.get(select.value)||null),'primary'))}else main.push(button('Open PDF',()=>openTrack(null,f),'primary'));
+ const q=$('search').value,{folders,files}=m.visible(scope,q,$('instrument').value),rows=$('audioRows');rows.replaceChildren();visible=[...folders.map(f=>({type:'folder',key:f.key})),...files.map(f=>({type:'file',key:f.id}))];rows.setAttribute('aria-busy','true');refreshBar();
+ function row(e,icon,name,meta,main,extra=[]){let div=el('div',null,'library-row'),check=document.createElement('input');check.type='checkbox';check.setAttribute('aria-label','Select '+name);check.checked=selection.has(key(e));check.hidden=!canManage();check.disabled=busy;check.onchange=()=>{if(check.checked)selection.set(key(e),e);else selection.delete(key(e));refreshBar();div.classList.toggle('selected-row',check.checked)};div.classList.toggle('selected-row',check.checked);let detail=el('div',null,'library-row-detail');detail.append(el('b',name),meta);let controls=el('div',null,'actions');controls.append(...main);if(canManage())controls.append(...extra,button('Move',()=>move([e])),button('Rename',()=>rename(e)),button('Delete',()=>remove([e]),'danger'));for(let b of controls.querySelectorAll('button,select'))b.disabled=busy;div.append(check,el('span',icon,'library-icon'),detail,controls);return div}
+ function folderRow(f){let e={type:'folder',key:f.key};return row(e,'📁',f.name,el('small',q?m.path(f.parent):'Folder','muted'),[button('Open',()=>navigate(f.key),'primary')])}
+ function fileRow(f){let e={type:'file',key:f.id},meta=el('small',[f.kind==='audio'?'Audio':'PDF',bytes(f.size),f.instrument,f.trackType,q?m.path(f.parent):null].filter(Boolean).join(' · ')+' · Google Drive','muted'),main=[];
+ if(f.kind==='audio'){let select=lazyScoreSelect(f);main.push(select,button('Load in Player',()=>openTrack(f,state.catalogue.byId.get(select.value)||null),'primary'))}else main.push(button('Open PDF',()=>openTrack(null,f),'primary'));
  if(f.kind==='audio'&&canManage()){let synced=state.pro.entries?.[f.id]?.markers?.length||f.legacy?.markers?.length;meta.textContent+=' · '+(synced?'Synced':'Not synced');main.push(button('Match versions',()=>selectMatching(f)))}
- if(['director','teacher'].includes(state.role)&&state.authSession)main.push(button('Assign',()=>assignResource(f)));if(state.role==='director'&&state.authSession)main.push(button('Download',()=>downloadResource(f)));row(e,f.kind==='audio'?'♫':'▤',f.name,meta,main,f.kind==='audio'?[button('Instrument',()=>editMeta(e,'instrument')),button('Version',()=>editMeta(e,'trackType'))]:[]);
- if(state.account)idbGet(cacheKey(state.account,f)).then(rec=>{if(rec?.blob&&meta.isConnected)meta.textContent=meta.textContent.replace('Google Drive','Cached in browser')}).catch(()=>{});
+ if(['director','teacher'].includes(state.role)&&state.authSession)main.push(button('Assign',()=>assignResource(f)));if(state.role==='director'&&state.authSession)main.push(button('Download',()=>downloadResource(f)));let div=row(e,f.kind==='audio'?'♫':'▤',f.name,meta,main,f.kind==='audio'?[button('Instrument',()=>editMeta(e,'instrument')),button('Version',()=>editMeta(e,'trackType'))]:[]);checkCache(f,meta);return div;
  }
- if(!visible.length)rows.append(el('div',state.account?(q?'No matching files or folders in this scope.':'This folder is empty.'):'Sign in to load your library.','empty'));refreshBar();
+ if(!visible.length){rows.append(el('div',state.account?(q?'No matching files or folders in this scope.':'This folder is empty.'):'Sign in to load your library.','empty'));rows.setAttribute('aria-busy','false');return}
+ // Build rows in small, time-bounded batches. Typing cancels the previous query's
+ // queued work immediately; no stale results can arrive after a new render.
+ let i=0,total=visible.length;const status=el('p','Loading '+total+' results…','tiny library-render-status');status.setAttribute('role','status');rows.append(status);
+ function batch(){if(epoch!==renderEpoch)return;const start=performance.now(),frag=document.createDocumentFragment();let count=0;
+  do{frag.append(i<folders.length?folderRow(folders[i]):fileRow(files[i-folders.length]));i++;count++;}while(i<total&&count<30&&performance.now()-start<7);
+  rows.insertBefore(frag,status);if(i<total){status.textContent='Showing '+i+' of '+total+' results…';renderFrame=requestAnimationFrame(batch)}else{renderFrame=0;status.remove();rows.setAttribute('aria-busy','false');}}
+ batch();
+
  }
  function init(){ $('libraryFolderBtn').hidden=true; $('libraryNewFolder').onclick=create;let up=$('libraryUpload'),folder=$('libraryFolderUpload');$('libraryFilesBtn').onclick=()=>up.click();$('libraryFolderBtn').onclick=()=>folder.click();for(let x of [up,folder])x.onchange=()=>{upload([...x.files].map(file=>({file,path:file.webkitRelativePath||file.name})));x.value=''};let dz=$('libraryDrop');dz.ondragover=e=>{if(canManage()&&!busy){e.preventDefault();dz.classList.add('drag-active')}};dz.ondragleave=()=>dz.classList.remove('drag-active');dz.ondrop=e=>{e.preventDefault();dz.classList.remove('drag-active');if(canManage()&&!busy)action(async()=>upload(await dropItems(e)))};$('librarySelectAll').onclick=()=>{for(let e of visible)selection.set(key(e),e);render()};$('libraryClear').onclick=()=>{selection.clear();render()};$('libraryBulkMove').onclick=()=>move(selected());$('libraryBulkDelete').onclick=()=>remove(selected());$('libraryMatchVersions').onclick=()=>selectMatching(audioSelection()[0]);$('libraryBulkSync').onclick=()=>{if(canManage())openBulkSync(audioSelection())};}
- return {render,init};
+ return {render,init,scheduleSearch};
 }
