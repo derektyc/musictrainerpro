@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import * as plan from './beta-cursor-plan.mjs';
+import {RHYTHM_VALUES,calculateRhythmTimes} from './beta-cursor-rhythm.mjs';
 import {cursorPoseAt} from './beta-cursor-animation.mjs';
 const {createCursorDraft,planCursorPoint,setCursorDraftTime,moveCursorDraftPoint,validateCursorDraft}=plan;
 const saved=[{time:1,page:1,x:.2,y:.4},{time:3,page:1,x:.5,y:.4}];
@@ -27,7 +28,7 @@ const markers=[{time:0,page:1,progress:.4},{time:10,page:2,progress:.4}];
 const state={role:'director',view:'player',doc:{numPages:2},track:{id:'audio'},pdf:{id:'pdf'},markers,cursorPoints:structuredClone(saved),cursorEdit:false,cursorDirty:false,cursorDraft:null,cursorTimedDraft:[],cursorSelected:-1,cursorAlignment:null,cursorAutoBefore:null,cursorPhase:'placement',markerEdit:false,dirty:false,drawMode:false,auto:true,loop:true,pages:new Map([[1,{div:new E()}],[2,{div:new E()}]])};
 const node=(tag,text,cls)=>Object.assign(new E(),{textContent:text,cls});
 const btn=(label,onclick)=>Object.assign(new E(),{textContent:label,onclick});
-const vmctx=vm.createContext({...plan,cursorPoseAt,state,$,document,audioEl,score:new E(),node,btn,field:()=>new E(),text:(id,t)=>$(id).textContent=t,canPlay:()=>true,position:()=>audioEl.currentTime,duration:()=>20,clamp:(v,a,b)=>Math.max(a,Math.min(b,v)),prefs:{cursor:true},cancelCount(){},cancelJump(){},syncToTime(){sync++},renderCursorStartMarker(){},updateControls(){},updateLoopUI(){},toast:m=>toasts.push(m),setDrawMode(){},confirm:()=>true,seekTo(){},handleMarkerKey:()=>false,markerDigits:'',clearMarkerDigits(){},isInkUndoShortcut:()=>false,inkUndoHold:{stop(){}}});
+const vmctx=vm.createContext({...plan,RHYTHM_VALUES,calculateRhythmTimes,cursorPoseAt,state,$,document,audioEl,score:new E(),node,btn,field:()=>new E(),text:(id,t)=>$(id).textContent=t,canPlay:()=>true,position:()=>audioEl.currentTime,duration:()=>20,clamp:(v,a,b)=>Math.max(a,Math.min(b,v)),prefs:{cursor:true},cancelCount(){},cancelJump(){},syncToTime(){sync++},renderCursorStartMarker(){},updateControls(){},updateLoopUI(){},toast:m=>toasts.push(m),setDrawMode(){},confirm:()=>true,seekTo(){},handleMarkerKey:()=>false,markerDigits:'',clearMarkerDigits(){},isInkUndoShortcut:()=>false,inkUndoHold:{stop(){}}});
 vm.runInContext(src.slice(src.indexOf('let lineCursorElement'),src.indexOf('async function saveCursorPoints')),vmctx);
 vm.runInContext(src.slice(src.indexOf("document.addEventListener('keydown',e=>{"),src.indexOf("window.addEventListener('beforeunload'")),vmctx);
 vmctx.toggleCursorEdit();assert.deepEqual(state.cursorDraft,saved);assert(!state.cursorDirty&&state.cursorEdit&&audioEl.paused&&!state.auto);
@@ -98,3 +99,15 @@ assert.equal(state.cursorDraft.length,60);assert.equal(state.cursorGuides[0].y,.
 vmctx.previewCursorPoint({clientX:220,clientY:220},1);assert(state.pages.get(1).div.children.some(e=>e.cls==='pdf-cursor-preview'&&e.style.top==='20%'));
 vmctx.addCursorPoint({clientX:220,clientY:220},1);assert.equal(state.cursorDraft.length,61);assert.equal(state.cursorSelected,2);assert.equal(state.cursorDraft[2].y,.2);assert.deepEqual(state.cursorDraft.filter(p=>p.time!==null),sixty);
 console.log('PASS: explicit guide, hover preview, missing point insertion after 60 saved points, isolated geometry/time edits, T-order preserved');
+
+// Test actual tempo mode controls and keep manual editing available.
+state.cursorDraft=structuredClone(saved);state.cursorTimedDraft=structuredClone(saved);state.cursorDirty=false;state.cursorSelected=0;
+vmctx.setCursorPass('rhythm');assert.equal(state.cursorPhase,'rhythm');assert(!$('cursorRhythmTools').hidden);
+assert($('cursorMarkNext').hidden);assert.equal(state.cursorDraft[0].time,1);assert.equal(state.cursorDraft[1].time,3);
+vmctx.updateRhythmConfig('bpm',120);vmctx.updateRhythmConfig('start',2);vmctx.setRhythmPoint(0,{rhythmBeats:.5});
+assert.equal(state.cursorDraft[0].time,1);assert.equal(state.cursorDraft[1].time,3);
+vmctx.generateRhythmTiming();assert.equal(state.cursorDraft[0].time,2);assert.equal(state.cursorDraft[1].time,2.25);assert(state.cursorDirty);
+vmctx.setCursorPass('timing');assert($('cursorRhythmTools').hidden);assert(!$('cursorMarkNext').hidden);
+assert.deepEqual(state.cursorPoints,saved);assert.deepEqual(state.markers,markers);
+state.role='teacher';vmctx.generateRhythmTiming();assert.equal(state.cursorDraft[1].time,2.25);
+console.log('PASS: tempo tools preview only, explicit generate, manual timing retained, saved points unchanged, director gate');
