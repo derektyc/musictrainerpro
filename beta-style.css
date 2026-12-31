@@ -235,3 +235,12 @@ nav button:disabled{opacity:.5}
 @media(max-width:850px){.library-row{grid-template-columns:22px 28px minmax(0,1fr)}.library-row:has(input[hidden]){grid-template-columns:28px minmax(0,1fr)}.library-row .actions{grid-column:2/-1;justify-content:flex-start;max-width:none}}
 
 .reuse-panel{border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:12px 0;margin:12px 0}.reuse-panel select,.reuse-panel input{margin:6px 0}.reuse-panel #reuseOffset{max-width:105px}.reuse-panel h3{font-size:14px}.reuse-panel .actions{align-items:flex-end;gap:8px}.reuse-panel [hidden]{display:none!important}
+
+/* Library bulk synchronization review */
+.bulk-sync-rows{display:grid;gap:8px;max-height:48vh;overflow:auto;margin:10px 0;padding-right:4px}
+.bulk-sync-row{display:grid;grid-template-columns:auto minmax(135px,1fr) 100px minmax(100px,150px);align-items:center;gap:8px;border:1px solid #343840;border-radius:8px;padding:9px}
+.bulk-sync-row input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:#ffd43b}
+.bulk-sync-row input[type=number]{min-width:0;width:100%;padding:7px}
+.bulk-sync-row b{overflow-wrap:anywhere;font-size:13px}
+.bulk-sync-row .tiny{overflow-wrap:anywhere}
+@media(max-width:650px){.bulk-sync-row{grid-template-columns:auto minmax(100px,1fr) 84px}.bulk-sync-row>.tiny:last-child{grid-column:2/-1}}
