@@ -1,6 +1,6 @@
-import {cursorHopDuration,cursorHopFrames,isSequentialHop} from './beta-cursor-animation.mjs?v=20261231-20';
+import {cursorPoseAt} from './beta-cursor-animation.mjs?v=20261231-22';
 import {createCursorDraft,pendingCursorIndex,cursorDraftProgress,planCursorPoint,planSpacedCursorPoint,setCursorDraftTime,moveCursorDraftPoint,validateCursorDraft} from './beta-cursor-plan.mjs?v=20261231-20';
-import {normaliseCursorPoints,cursorAt,shiftCursorPoints,findCursorReuseTargets} from './beta-cursor.mjs?v=20261231-18';
+import {normaliseCursorPoints,shiftCursorPoints,findCursorReuseTargets} from './beta-cursor.mjs?v=20261231-18';
 import {createPlayerSearch} from './beta-player-search.mjs?v=20261231-18';
 import {createInkHistory,isInkUndoShortcut,createInkUndoHold} from './beta-ink-history.mjs?v=20261231-21';
 import {createManagement} from './beta-management.mjs?v=20261231-15';
@@ -117,34 +117,30 @@ function fitPage(){const anchor=captureScoreAnchor(.5);let p=state.pages.get(anc
 function applyScoreTheme(){score.classList.toggle('score-dark',prefs.dark);text('scoreThemeBtn',prefs.dark?'Light theme':'Dark theme');$('scoreThemeBtn').classList.toggle('pressed',prefs.dark);$('scoreThemeBtn').setAttribute('aria-pressed',String(prefs.dark))}
 function toggleScoreTheme(){prefs.dark=!prefs.dark;safely(()=>localStorage.setItem('dt-mtp-dark-score',prefs.dark?'1':'0'));applyScoreTheme()}
 // Cursor points are page-relative and timestamped independently of scrolling lines.
-let lineCursorElement=null,lineCursorPage=null,lineCursorPoint=null,lineCursorAnimation=null,lineCursorTime=-Infinity;
-function cancelCursorHop(){lineCursorAnimation?.cancel();lineCursorAnimation=null}
-function resetCursorHop(){cancelCursorHop();lineCursorTime=-Infinity;lineCursorPoint=null}
+let lineCursorElement=null,lineCursorPage=null,lineCursorPose=null;
+function resetCursorHop(){lineCursorPose=null}
 function cursorReady(){return !!(state.doc&&state.track&&state.pdf&&canPlay()&&state.markers.length)}
 function updateScoreCursor(){
  const available=cursorReady(),button=$('scoreCursorBtn');button.disabled=!available;button.setAttribute('aria-pressed',String(prefs.cursor));button.classList.toggle('pressed',prefs.cursor);
  const label=prefs.cursor?'Cursor on':'Show cursor';if(button.textContent!==label)button.textContent=label;
  const timing=state.cursorEdit&&state.cursorPhase==='timing';
  const points=timing?state.cursorTimedDraft:state.cursorPoints,time=position();
- const point=available&&(prefs.cursor||timing)&&!state.markerEdit&&!state.drawMode&&!state.inkGesture&&(!state.cursorEdit||timing)?cursorAt(points,time):null;
- const page=point&&state.pages.get(point.page);
+ const enabled=available&&(prefs.cursor||timing)&&!state.markerEdit&&!state.drawMode&&!state.inkGesture&&(!state.cursorEdit||timing);
+ const animate=!timing&&!audioEl.paused&&!audioEl.seeking&&!state.scrubbing&&!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+ const pose=enabled?cursorPoseAt(points,time,audioEl.playbackRate||state.rate||1,animate):null;
+ const page=pose&&state.pages.get(pose.page);
  if(!page){resetCursorHop();lineCursorElement?.remove();lineCursorPage=null;return}
  if(!lineCursorElement){lineCursorElement=node('div',null,'pdf-playback-cursor');lineCursorElement.setAttribute('aria-hidden','true')}
- const samePage=lineCursorPage===page.div&&lineCursorElement.isConnected,changed=lineCursorPoint!==point||!samePage;
- const animate=changed&&!timing&&!audioEl.paused&&!audioEl.seeking&&!state.scrubbing&&typeof lineCursorElement.animate==='function'&&!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches&&isSequentialHop(points,lineCursorPoint,point,time,lineCursorTime);
- if(!changed){if(audioEl.paused||audioEl.seeking||state.scrubbing)cancelCursorHop();lineCursorTime=time;return}
- // Capture the on-screen location before cancelling a prior hop. This makes
- // a rapid subsequent point start at the visible dot, not a stale endpoint.
- const previousRect=animate&&samePage?lineCursorElement.getBoundingClientRect():null;
- cancelCursorHop();
- if(!samePage){page.div.append(lineCursorElement);lineCursorPage=page.div}
- lineCursorPoint=point;lineCursorTime=time;
- lineCursorElement.style.left='clamp(7px, '+point.x*100+'%, calc(100% - 7px))';lineCursorElement.style.top='clamp(7px, '+point.y*100+'%, calc(100% - 7px))';
- if(animate){
-  const ms=cursorHopDuration(points,point,time,state.rate||1);
-  if(ms){const targetRect=lineCursorElement.getBoundingClientRect(),dx=previousRect?previousRect.left-targetRect.left:0,dy=previousRect?previousRect.top-targetRect.top:0;lineCursorAnimation=lineCursorElement.animate(cursorHopFrames(dx,dy,samePage),{duration:ms,easing:'cubic-bezier(.2,.6,.3,1)',fill:'none'});}
+ const samePage=lineCursorPage===page.div&&lineCursorElement.isConnected;
+ if(!samePage){page.div.append(lineCursorElement);lineCursorPage=page.div;lineCursorPose=null}
+ // Recompute position from the live audio clock on every animation frame.
+ // No queued animation can keep the dot behind its saved timestamp.
+ if(!lineCursorPose||pose.x!==lineCursorPose.x||pose.y!==lineCursorPose.y||pose.lift!==lineCursorPose.lift){
+  lineCursorElement.style.left='clamp(7px, '+Number((pose.x*100).toFixed(5))+'%, calc(100% - 7px))';
+  lineCursorElement.style.top='clamp(7px, '+Number((pose.y*100).toFixed(5))+'%, calc(100% - 7px))';
+  lineCursorElement.style.transform='translate(-50%, -50%) translateY('+(-pose.lift)+'px)';
+  lineCursorPose=pose;
  }
-
 }
 function toggleScoreCursor(){prefs.cursor=!prefs.cursor;safely(()=>localStorage.setItem('dt-mtp-score-cursor',prefs.cursor?'1':'0'));updateScoreCursor()}
 function cursorDraft(){return state.cursorDraft??state.cursorPoints}
