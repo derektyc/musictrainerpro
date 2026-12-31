@@ -70,6 +70,12 @@ function comparableOffset(sourceCfg,targetCfg,explicitOffset,timeTolerance=.1){
  if(explicitOffset!==null&&Math.abs(offset-explicitOffset)>timeTolerance)return null;
  return Math.abs(offset)<1e-9?0:offset;
 }
+// Manual copying may use an explicitly selected alternate filename. Geometry and
+// constant offset must still agree before an automatic delay is suggested.
+export function cursorReuseOffset(source,sourceCfg,target,targetCfg){
+ if(!sourceCfg?.pdfId||targetCfg?.pdfId!==sourceCfg.pdfId)return null;
+ return comparableOffset(sourceCfg,targetCfg,provenanceOffset(source,sourceCfg,target,targetCfg));
+}
 export function findCursorReuseTargets(source,sourceCfg,catalogue,entries){
  if(!source||catalogue?.byId?.get(source.id)?.kind!=='audio'||!sourceCfg?.pdfId||catalogue.byId.get(sourceCfg.pdfId)?.kind!=='pdf'||!sourceCfg?.markers?.length)return [];
  const targets=[];
