@@ -22,10 +22,10 @@ export function createAuthClient(endpoint=AUTH_ENDPOINT,fetcher=fetch,stores={lo
  async signOut(){try{if(session)await request('logout')}finally{forget()}},
  async catalogue(){return request('catalogue')},
  async metadata(fileId,signal){const r=await request('metadata',{fileId},signal);return r.file},
- async media(fileId,signal,known){let meta=known||await this.metadata(fileId,signal),total=Number(meta.size),parts=[],offset=0,revision=null;
- if(!Number.isSafeInteger(total)||total<1)throw Error('Invalid media size');
- while(offset<total){let r=await request('media',{fileId,offset,length:Math.min(1048576,total-offset)},signal);if(r.offset!==offset||Number(r.total)!==total||!r.data||revision!==null&&r.revision!==revision)throw Error('Media changed while loading. Refresh and retry.');revision=r.revision??null;let bytes=Uint8Array.from(atob(r.data),x=>x.charCodeAt(0));if(!bytes.length||bytes.length>1048576||offset+bytes.length>total)throw Error('Invalid media chunk');parts.push(bytes);offset+=bytes.length;}
- return new Blob(parts,{type:meta.mimeType||'application/octet-stream'});
+ async media(fileId,signal,known){let meta=known||await this.metadata(fileId,signal),total=Number(meta.size),chunkSize=1048576;
+ if(!Number.isSafeInteger(total)||total<1)throw Error('Invalid media size');let parts=new Array(Math.ceil(total/chunkSize)),revision=null,cursor=0,failed=false;const controller=new AbortController(),abort=()=>controller.abort();if(signal?.aborted)abort();signal?.addEventListener('abort',abort,{once:true});
+ async function worker(){while(!failed&&!controller.signal.aborted){let i=cursor++;if(i>=parts.length)return;let offset=i*chunkSize,length=Math.min(chunkSize,total-offset),r=await request('media',{fileId,offset,length},controller.signal);if(r.offset!==offset||Number(r.total)!==total||!r.data||typeof r.revision!=='string'||revision!==null&&r.revision!==revision)throw Error('Media changed while loading. Refresh and retry.');revision=r.revision;let bytes=Uint8Array.from(atob(r.data),x=>x.charCodeAt(0));if(bytes.length!==length)throw Error('Invalid media chunk');parts[i]=bytes;}}
+ try{await Promise.all(Array.from({length:Math.min(3,parts.length)},()=>worker()));if(controller.signal.aborted||parts.some(x=>!x))throw Error('Cancelled');return new Blob(parts,{type:meta.mimeType||'application/octet-stream'})}catch(e){failed=true;controller.abort();throw e}finally{signal?.removeEventListener('abort',abort)}
  },
  async sync(trackId,entry,expectedEntry){const r=await request('sync',{trackId,entry,expectedEntry:expectedEntry??null});return r.pro},
  async accounts(){return (await request('accounts')).accounts},
