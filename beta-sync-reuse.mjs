@@ -1,14 +1,14 @@
 import {normaliseMarkers,clamp} from './beta-core.mjs?v=20261229-1';
-const VARIANT=/(?:full(?:\s+(?:track|version|mix|song))?|backing(?:\s+(?:track|version|mix))?|(?:(?:drums?|guitar|bass|keys?|piano|vocals?)\s+)?bt(?:\s+(?:(?:no|with)\s+click|click))?|minus\s*one|instrumental|karaoke|play\s*along|accompaniment|no\s+(?:drums?|guitar|bass|vocals?|piano|keys?))/i;
+const VARIANT=/(?:full(?:\s+(?:track|version|mix|song))?(?:\s+(?:with|without|no)\s+vocals?)?|backing(?:\s+(?:track|version|mix))?|(?:(?:drums?|guitar|bass|keys?|piano|vocals?)\s+)?bt(?:\s+(?:(?:no|with)\s+click|click))?|minus\s*one|instrumental|karaoke|play\s*along|accompaniment|no\s+(?:drums?|guitar|bass|vocals?|piano|keys?))/i;
 export function songIdentity(track){
  let title=String(track?.name||'').replace(/\.(mp3|wav|m4a|aac|ogg|flac|opus|webm)$/i,'').trim();
  // Only remove explicit terminal variant labels; never substring-match different songs.
- title=title.replace(/([)\]])\s+with\s+vocals?$/i,'$1');let suffix='', prev;
+ title=title.replace(/([)\]])\s+(?:with|without|no)\s+vocals?$/i,'$1');let suffix='', prev;
  const tail=new RegExp('(?:\\s*[(\\[]('+VARIANT.source+')[)\\]]|\\s*[-_–—]+\\s*('+VARIANT.source+')|\\s+('+VARIANT.source+'))\\s*$','i');
  do{prev=title;let m=title.match(tail);if(m){suffix=m[1]||m[2]||m[3]||suffix;title=title.slice(0,m.index).trim()}}while(title!==prev);
  title=title.normalize('NFKC').toLowerCase().replace(/[_–—-]+/g,' ').replace(/\s+/g,' ').trim();
- const type=String(track?.trackType||suffix).toLowerCase();
- const version=/\b(?:backing|bt|minus|instrumental|karaoke|play\s*along|accompaniment|no\s+)/i.test(type)?'backing':/\bfull\b/i.test(type)?'full':'unknown';
+ const type=String(suffix||track?.trackType||'').toLowerCase();
+ const version=/\bfull\b/i.test(type)?'full':/\b(?:backing|bt|minus|instrumental|karaoke|play\s*along|accompaniment|no\s+)/i.test(type)?'backing':'unknown';
  return {title,version};
 }
 function normFolder(f){return String(f||'').normalize('NFKC').trim().toLowerCase().replace(/\s*\/\s*/g,'/')}
@@ -89,7 +89,7 @@ export function createSyncReuse(ctx){
  const {state,$,fetchMedia,localKey,getDuration,renderMarkers,syncToTime,toast}=ctx;
  let generation=0,targetBlob=null,pdfBlob=null,sourceBlob=null,selected=null,estimate=null,signal=null,sourceList=[];
  const el=(tag,title)=>{const x=document.createElement(tag);if(title!=null)x.textContent=title;return x};
- const current=()=>state.view==='player'&&state.track&&state.pdf&&state.doc&&state.role!=='student';
+ const current=()=>state.view==='player'&&state.track&&state.pdf&&state.doc&&state.role==='director';
  function status(s){$('reuseStatus').textContent=s}
  function reset(){generation++;targetBlob=pdfBlob=sourceBlob=selected=estimate=signal=null;sourceList=[];state.reuseProvenance=null;if($('reusePanel')){$('reusePanel').hidden=true;$('reuseSources').replaceChildren();$('reuseLocal').value='';}}
  function prepare(target,pdf,sig){
