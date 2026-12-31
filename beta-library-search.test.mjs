@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {performance} from 'node:perf_hooks';
-import {libraryModel} from './beta-library.mjs';
+import {libraryModel,librarySyncStatus} from './beta-library.mjs';
 import {inferredPdf,songIdentity} from './beta-sync-reuse.mjs';
 // Reference v14 search/inference implementations, kept here for parity testing.
 function normFolder(f){return String(f||'').normalize('NFKC').trim().toLowerCase().replace(/\s*\/\s*/g,'/')}
@@ -46,3 +46,19 @@ t=performance.now();const newP=audio.map(f=>inferredPdf(f,cat,entries));const ne
 entries[audio[0].id].pdfId=pdfs[18].id;assert.equal(inferredPdf(audio[1],cat,entries),pdfs[18].id,'sync updates reflected immediately');
 console.log('949 entries: 180 scoped/instrument/keyword parity comparisons passed. Matching results/order identical.');
 console.log('15 queries from rebuild on each keystroke',old.toFixed(2),'ms; indexed snapshot',next.toFixed(2),'ms. PDF inference 930 tracks',oldPdfMs.toFixed(2),'ms →',newPdfMs.toFixed(2),'ms. CPU only, no browser render.');
+
+// Explicitly check saved scroll/cursor independence, alternate PDF, missing
+// score and legacy fallback; selecting an empty Pro map never resurrects legacy sync.
+const testTrack={id:'audio0000',linkedPdf:'pdf0000',legacy:{markers:[{time:1,page:1,progress:.5}]}};
+const savedMarker=[{time:1,page:1,progress:.5}],savedCursor=[{time:1,page:1,x:.2,y:.3}];
+const sync=(entry,pdf='pdf0000')=>librarySyncStatus(testTrack,pdf,cat,entry?{audio0000:entry}:{});
+assert.deepEqual(sync(null),{scroll:true,cursor:false});
+assert.deepEqual(sync({pdfId:'pdf0000',markers:savedMarker,cursorPoints:savedCursor}),{scroll:true,cursor:true});
+assert.deepEqual(sync({pdfId:'pdf0000',markers:savedMarker,cursorPoints:[]}),{scroll:true,cursor:false});
+assert.deepEqual(sync({pdfId:'pdf0000',markers:[],cursorPoints:savedCursor}),{scroll:false,cursor:true});
+assert.deepEqual(sync({pdfId:'pdf0000',markers:[]}),{scroll:false,cursor:false});
+assert.deepEqual(sync({pdfId:'pdf0000',markers:savedMarker,cursorPoints:savedCursor},'pdf0001'),{scroll:false,cursor:false});
+assert.deepEqual(sync({pdfId:'pdf0000',markers:savedMarker,cursorPoints:savedCursor},''),{scroll:false,cursor:false});
+assert.deepEqual(sync({pdfId:'pdf0001',markers:savedMarker,cursorPoints:savedCursor}),{scroll:true,cursor:false});
+assert.deepEqual(sync({pdfId:'pdf0000',markers:savedMarker,cursorPoints:[{time:null,page:1,x:.2,y:.3}]}),{scroll:true,cursor:false});
+console.log('PASS: independent scroll/cursor badges, matching PDF, explicit clear, legacy fallback and invalid cursor protection.');
