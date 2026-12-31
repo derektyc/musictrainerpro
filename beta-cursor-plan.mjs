@@ -4,21 +4,62 @@ const num=v=>typeof v==='number'&&Number.isFinite(v);
 export function createCursorDraft(points=[]){return points.map(({time,page,x,y})=>({time,page,x,y}))}
 export function pendingCursorIndex(points){return points.findIndex(p=>p.time===null)}
 export function cursorDraftProgress(points){const timed=points.filter(p=>num(p.time)).length;return {timed,total:points.length,pending:points.length-timed}}
+// Insert without sorting (or changing timestamps of) existing points.
+const sameRow=(a,b)=>a.page===b.page&&Math.abs(a.y-b.y)<1e-8;
+const comparePosition=(a,b)=>a.page-b.page||(sameRow(a,b)?a.x-b.x:a.y-b.y);
+export function insertCursorPoint(points,point){
+ const index=points.findIndex(p=>comparePosition(p,point)>0);
+ const at=index<0?points.length:index;
+ return {points:[...points.slice(0,at),point,...points.slice(at)],index:at};
+}
 export function planCursorPoint(points,geometry,alignment=null){
  const page=geometry.page,y=alignment?.page===page?alignment.y:geometry.y;
- const point={time:null,page,x:geometry.x,y};return {points:[...points,point],alignment:{page,y}};
+ const point={time:null,page,x:geometry.x,y};
+ const row=alignment?.page===page?alignment:{page,y};
+ if(points.some(p=>sameRow(p,point)&&Math.abs(p.x-point.x)<1e-8))return {ok:false,error:'A point already exists there.'};
+ return {ok:true,...insertCursorPoint(points,point),alignment:row};
 }
-// Repeat-placement advances horizontally in normalized PDF-page coordinates.
-// Never wrap to another row or clip a point against the right edge.
+export function moveCursorGeometry(points,index,geometry){
+ const original=points[index];if(!original)return {ok:false,error:'Select a point first.'};
+ const point={...original,...geometry};
+ const rest=points.filter((_,i)=>i!==index);
+ if(rest.some(p=>sameRow(p,point)&&Math.abs(p.x-point.x)<1e-8))return {ok:false,error:'A point already exists there.'};
+ // Keep a small move in its original sequence, including legacy repeated sections.
+ const prev=points[index-1],next=points[index+1];
+ if((!prev||comparePosition(prev,point)<=0)&&(!next||comparePosition(point,next)<=0)||
+    (sameRow(original,point)&&Math.abs(original.x-point.x)<1e-8))
+   return {ok:true,points:points.map((p,i)=>i===index?point:p),index};
+ const inserted=insertCursorPoint(rest,point);
+ // Moving across another point may change the rhythmic order. Only the moved
+ // point needs re-timing; never clear or shift any other saved timestamp.
+ if(inserted.index!==index)inserted.points[inserted.index]={...point,time:null};
+ return {ok:true,...inserted};
+}
+export function cursorGuideAt(guides,geometry,tolerance=.035){
+ return guides.filter(g=>g.page===geometry.page&&geometry.x>=g.start-1e-8&&geometry.x<=g.end+1e-8&&Math.abs(g.y-geometry.y)<=tolerance)
+  .sort((a,b)=>Math.abs(a.y-geometry.y)-Math.abs(b.y-geometry.y))[0]||null;
+}
+export function makeCursorGuide(start,end){
+ if(!start||start.page!==end.page||Math.abs(start.x-end.x)<.005)return null;
+ return {page:start.page,y:start.y,start:Math.min(start.x,end.x),end:Math.max(start.x,end.x)};
+}
+export function inferCursorGuides(points){
+ const rows=[];
+ for(const point of points)if(!rows.some(g=>sameRow(g,point)))rows.push({page:point.page,y:point.y,start:0,end:1});
+ return rows;
+}
+// Repeat-placement advances from the rightmost point on the active row.
 export function planSpacedCursorPoint(points,alignment,percent){
- const last=points.at(-1),err=error=>({ok:false,error});
+ const err=error=>({ok:false,error});
  if(points.length>=5000)return err('Cursor point limit reached. Remove a point first.');
  if(!num(percent)||percent<.1||percent>100)return err('Set spacing between 0.1% and 100% of page width.');
- if(!alignment||!last||last.page!==alignment.page||Math.abs(last.y-alignment.y)>1e-8)return err('Set new alignment, then click the first point of the staff row.');
+ if(!alignment)return err('Set new alignment, then click the first point of the staff row.');
+ const row=points.filter(p=>sameRow(p,alignment)&&p.x>=(alignment.start??0)&&p.x<=(alignment.end??1));
+ const last=row.reduce((right,p)=>!right||p.x>right.x?p:right,null);
+ if(!last)return err('Set new alignment, then click the first point of the staff row.');
  const x=Number((last.x+percent/100).toFixed(12));
- if(x>1||x<=last.x)return err('End of staff row. Choose Set new alignment and click the first point of the next row.');
- if(points.some(p=>p.page===last.page&&Math.abs(p.y-alignment.y)<1e-8&&Math.abs(p.x-x)<1e-8))return err('That position already has a point. Adjust spacing or set a new alignment.');
- return {ok:true,...planCursorPoint(points,{page:last.page,x,y:alignment.y},alignment)};
+ if(x>(alignment.end??1)||x<=last.x)return err('End of staff row. Choose Set line guide or Set new alignment for the next row.');
+ return planCursorPoint(points,{page:last.page,x,y:alignment.y},alignment);
 }
 export function setCursorDraftTime(points,index,time,duration){
  if(!Number.isInteger(index)||index<0||index>=points.length)return {ok:false,error:'Select a cursor point first.'};
