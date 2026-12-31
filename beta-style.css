@@ -249,3 +249,29 @@ nav button:disabled{opacity:.5}
 .bulk-sync-row{grid-template-columns:auto minmax(110px,1fr) 84px minmax(90px,130px) auto}
 .bulk-sync-row button{font-size:12px;padding:7px 10px}
 @media(max-width:650px){.bulk-sync-row{grid-template-columns:auto minmax(80px,1fr) 80px}.bulk-sync-row>.tiny:last-of-type{grid-column:2/3}.bulk-sync-row button{grid-column:3}}
+
+/* Compact persistent now-playing title: controls retain their own wrapping area. */
+.transport-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) minmax(0,1fr);align-items:center;gap:4px 12px;justify-content:stretch}
+.transport-track{min-width:0;color:var(--ink);text-align:left;overflow:hidden}
+.transport-track strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:1.3;letter-spacing:.01em}
+.transport-controls{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px;min-width:0}
+@media(max-width:1450px){.transport-main{grid-template-columns:minmax(110px,1fr) minmax(0,auto)}}
+@media(max-width:1050px){.transport-main{grid-template-columns:minmax(0,1fr);gap:3px}.transport-track strong{font-size:11px}}
+
+/* Dedicated management pages: compact controls and readable scrollable tables. */
+.management-page .panel>.actions{justify-content:flex-start;margin-bottom:12px;gap:10px}
+.management-page .panel>.actions h2{margin-right:auto}
+.management-page .panel>p{margin-bottom:14px}
+.management-page .panel>input[type=search]{max-width:420px;margin-bottom:12px}
+.management-page .management-table table{min-width:520px}
+.management-page .management-person b,.management-page .management-person small{display:block;overflow-wrap:anywhere}
+.management-page .management-table button{padding:7px 13px;font-size:14px}
+.management-page .management-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
+.management-page .management-form>label{margin:0}
+.management-page .management-form>p,.management-page .management-form>.actions{grid-column:1/-1}
+.management-page .management-toggle{display:flex;gap:12px;align-items:center}
+.management-page input[type=checkbox]{width:auto;margin:0;accent-color:var(--accent)}
+.management-page #assignmentsContent select,.management-page #assignmentsContent input{max-width:650px}
+.management-page #assignmentsContent .tablewrap{margin-top:12px}
+.management-page #assignmentsContent .panel>div:last-child{margin-top:24px}
+@media(max-width:650px){.management-page .management-form{grid-template-columns:1fr}.management-page .panel>.actions{align-items:flex-start;flex-wrap:wrap}.management-page .panel>.actions h2{flex-basis:100%}}
