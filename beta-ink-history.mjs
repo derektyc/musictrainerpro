@@ -35,3 +35,14 @@ export function isInkUndoShortcut(e){
  const textInput=tag==='TEXTAREA'||(tag==='INPUT'&&!['range','checkbox','radio','button','color'].includes(String(target.type||'text').toLowerCase()));
  return String(e.key||'').toLowerCase()==='z'&&(e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&!e.isComposing&&!target?.isContentEditable&&!target?.closest?.('[contenteditable="true"]')&&!textInput;
 }
+
+// Explicit hold timer works for physical keyboard and browser platforms which
+// don't synthesize repeated keydown events. Ignore native repeat to avoid doubling.
+export function createInkUndoHold({undo,canContinue,schedule=setTimeout,cancel=clearTimeout,initialDelay=300,repeatDelay=110}){
+ let held=false,timer=null;
+ function stop(){held=false;if(timer!==null){cancel(timer);timer=null}}
+ function tick(){timer=null;if(!held||!canContinue()||!undo()){stop();return}if(canContinue())timer=schedule(tick,repeatDelay);else stop()}
+ function start(event){if(event.repeat||held)return;held=true;if(!undo()||!canContinue()){stop();return}timer=schedule(tick,initialDelay)}
+ function release(event){if(['z','control','meta'].includes(String(event.key||'').toLowerCase()))stop()}
+ return {start,stop,release,get held(){return held}};
+}
