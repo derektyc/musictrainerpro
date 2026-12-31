@@ -120,7 +120,7 @@ input::placeholder,textarea::placeholder{color:#8997a6}
 .beta-status p{font-size:14px}.file-stat{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
 .library-toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.library-toolbar input{flex:1;min-width:160px}.library-toolbar select{width:auto}
 .file-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,1fr) auto;gap:12px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}.file-row:last-child{border:none}.file-row select{font-size:14px}.file-row h3{overflow-wrap:anywhere}.file-row .muted{font-size:13px}
-.pdfsheet{position:relative;width:var(--score-width,100%);margin:0 auto 12px;border-radius:3px;box-shadow:0 5px 14px rgba(0,0,0,.4);background:white;overflow:hidden;cursor:crosshair;flex:none}
+.pdfsheet{position:relative;width:var(--score-width,100%);margin:0 auto 12px;border-radius:3px;box-shadow:0 5px 14px rgba(0,0,0,.4);background:white;overflow:hidden;cursor:default;flex:none}
 .pdfsheet canvas{width:100%;height:auto;display:block;aspect-ratio:var(--aspect,0.707);background:#fff}
 .pdfsheet.loading::before{content:'Rendering page…';position:absolute;inset:0;display:grid;place-items:center;color:#4b5563;background:#e8e9eb;z-index:1}
 .pdf-marker{position:absolute;left:0;right:0;height:3px;background:#facc15;box-shadow:0 0 0 1px #5d4d21;pointer-events:none;z-index:3}
@@ -196,9 +196,9 @@ nav button:disabled{opacity:.5}
 .pdf-ink{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;overflow:hidden}
 .pdf-ink path{stroke-linecap:round;stroke-linejoin:round;fill:none}
 .score-dark .pdf-ink path[data-colour="black"]{filter:drop-shadow(0 0 1px #fff)}
-.ink-mode .pdfsheet{touch-action:none;user-select:none;cursor:crosshair}
-.ink-mode.ink-erasing .pdfsheet{cursor:cell}
-.draw-tools{position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:10;display:flex;gap:5px;align-items:center;justify-content:center;flex-wrap:wrap;width:max-content;max-width:calc(100% - 18px);background:#1c2228f5;border:1px solid var(--line);border-radius:10px;padding:6px 8px;box-shadow:0 5px 18px #0007}
+.ink-mode .pdfsheet{touch-action:none;user-select:none;cursor:var(--ink-pointer,default)}
+.ink-mode.ink-erasing .pdfsheet{cursor:var(--ink-pointer,default)}
+.draw-tools{position:static;display:flex;flex:0 1 auto;min-width:0;max-width:100%;gap:5px;align-items:center;justify-content:flex-start;flex-wrap:wrap;background:#1c2228;border:1px solid var(--line);border-radius:8px;padding:4px 6px;box-shadow:none}
 .draw-tools button,.draw-tools select{min-height:30px;padding:4px 8px;font-size:12px;border-radius:6px;white-space:nowrap}
 .draw-tools .ink-colour,.draw-tools .ink-size-label{display:inline-flex;gap:5px;align-items:center}
 .draw-tools .ink-size-label{font-size:12px;margin:0}
@@ -208,7 +208,7 @@ nav button:disabled{opacity:.5}
 .ink-dot.black{background:#080808;border-color:#b9c1c8}
 #drawToggle[aria-pressed="true"],.draw-tools button[aria-pressed="true"]{background:#3c341c;color:#facc15;border-color:#8a7328}
 .ink-temporary{font-size:11px;color:var(--muted);white-space:nowrap}
-@media(max-width:650px){.draw-tools{top:5px;padding:5px;gap:3px}.draw-tools button,.draw-tools select{min-height:32px;padding:4px 6px}.ink-temporary{flex-basis:100%;text-align:center}}
+@media(max-width:650px){.draw-tools{flex-basis:100%;padding:4px;gap:3px}.draw-tools button,.draw-tools select{min-height:32px;padding:4px 6px}.ink-temporary{flex:0 0 auto;text-align:left}}
 
 .ink-dot.white{background:#fff;border-color:#9aa5af}
 /* Explicit page geometry prevents raster dimensions from changing layout. */
@@ -329,7 +329,7 @@ body:not(.fullscore) #playerView .scoreview{height:clamp(230px,calc(100dvh - 380
 .cursor-point-row{display:grid;grid-template-columns:1fr auto auto;gap:5px;align-items:center;margin:5px 0;font-size:12px}
 .cursor-point-row button{padding:5px 8px;font-size:12px}
 #cursorPointList{max-height:230px;overflow:auto;margin-top:7px}
-.cursor-editing .pdfsheet{cursor:crosshair}
+.cursor-editing .pdfsheet{cursor:default}
 .pdf-cursor-draft{position:absolute;z-index:5;width:9px;height:9px;border-radius:50%;background:#facc15;outline:1px solid #111418;transform:translate(-50%,-50%);pointer-events:none}
 .pdf-cursor-draft::after{content:attr(data-point);position:absolute;bottom:8px;left:4px;color:#111418;font-size:9px;font-weight:700;background:#facc15;padding:0 3px;border-radius:2px}
 /* Keep the ordinary workspace transport above the fold on laptop/desktop. */
@@ -342,8 +342,7 @@ body:not(.fullscore) #playerView .scoreview{height:clamp(230px,calc(100dvh - 380
 }
 @media(min-width:1051px){body:not(.fullscore) #playerView .transport-main{grid-template-columns:minmax(150px,1fr) minmax(0,2.5fr)}}
 
-/* v19: the docked Player occupies the exact workspace rectangle. Both modes
-   share the same flexible score and overlay drawer layout. */
+/* The player fills its workspace, with a non-overlapping sync dock when open. */
 body.player-workspace{overflow:hidden}
 body.player-workspace .shell{height:100dvh;min-height:0;overflow:hidden}
 body.player-workspace .main{display:flex;flex-direction:column;min-width:0;height:100%;min-height:0;overflow:hidden}
@@ -351,7 +350,7 @@ body.player-workspace:not(.fullscore) .top{flex-shrink:0}
 body.player-workspace .mainwrap.player-active{flex:1;min-height:0;width:100%;max-width:none;padding:0;margin:0;overflow:hidden}
 body.player-workspace #playerView{height:100%;min-height:0;overflow:hidden}
 body.player-workspace #playerView>.intro{display:none}
-body.player-workspace #playerView .playergrid{position:relative;display:block;height:100%;min-height:0;margin:0;padding:0;overflow:hidden}
+body.player-workspace #playerView .playergrid{--sync-dock-space:min(337px,47%);position:relative;display:block;height:100%;min-height:0;margin:0;padding:0;overflow:hidden}
 body.player-workspace #playerView #playerPanel{display:flex;flex-direction:column;height:100%;min-height:0;width:100%;margin:0;padding:0;border:0;border-radius:0;box-shadow:none}
 body.player-workspace #playerView .playhead{flex:none;gap:6px 12px;padding:7px 10px;justify-content:space-between;align-items:center}
 body.player-workspace #playerView .player-heading{flex:1 1 180px;min-width:0;max-width:100%}
@@ -363,7 +362,8 @@ body.player-workspace #playerView .transport{flex:none;position:static;margin:0;
 body.player-workspace #fullSyncToggle{display:inline-flex;align-items:center;justify-content:center}
 body.player-workspace #fullSyncToggle[aria-expanded=true]{color:var(--accent);background:#3c341c;border-color:#8a7328}
 body.player-workspace #playerView #syncSide{display:none}
-body.player-workspace.sync-drawer-open #playerView #syncSide{display:block;position:absolute;top:var(--sync-drawer-top,58px);bottom:var(--sync-drawer-bottom,72px);right:6px;width:min(325px,calc(100% - 12px));max-height:none;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;background:#1c2228;box-shadow:0 8px 24px #000a;border:1px solid var(--line);border-radius:10px;z-index:15;padding:0;margin:0}
+body.player-workspace.sync-drawer-open #playerView .score-region{margin-right:var(--sync-dock-space)}
+body.player-workspace.sync-drawer-open #playerView #syncSide{display:block;position:absolute;top:var(--sync-drawer-top,58px);bottom:var(--sync-drawer-bottom,72px);right:6px;width:calc(var(--sync-dock-space) - 12px);max-height:none;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;background:#1c2228;box-shadow:0 8px 24px #000a;border:1px solid var(--line);border-radius:10px;z-index:15;padding:0;margin:0}
 body.player-workspace.sync-drawer-open #syncSide>.panel{padding:14px;margin:0;border:0;box-shadow:none;background:transparent}
 body.player-workspace.sync-drawer-open #syncSide>.panel:nth-child(n+2){display:none}
 body.player-workspace.sync-drawer-open #closeFullSync{display:inline-flex;align-items:center;justify-content:center;padding:4px 9px;font-size:18px;line-height:1.1}
