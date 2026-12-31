@@ -414,3 +414,10 @@ body.player-workspace.sync-drawer-open #closeFullSync{display:inline-flex;align-
 .pdf-cursor-guide::before{left:0}.pdf-cursor-guide::after{right:0}
 .pdf-cursor-preview{position:absolute;width:11px;height:11px;background:#22d3ee;border:1px solid #164e63;border-radius:50%;z-index:8;pointer-events:none;transform:translate(-50%,-50%);opacity:.7;box-shadow:0 0 0 3px #67e8f94a}
 .cursor-editing .pdf-cursor-draft{pointer-events:auto;cursor:ew-resize;touch-action:none}
+
+.cursor-rhythm-tools{margin:8px 0;padding:9px;border:1px solid var(--line);border-radius:8px}
+.cursor-rhythm-tools .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.cursor-rhythm-tools label{font-size:12px}
+.cursor-rhythm-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px}
+.cursor-rhythm-row select{font-size:11px;padding:3px;min-width:0}
+.cursor-rhythm-row .tiny{grid-column:1/-1;text-align:right;color:#22d3ee}
