@@ -149,3 +149,34 @@ vmctx.setCursorPass('rhythm');vmctx.generateRhythmTiming();assert.equal(state.cu
 state.cursorSelected=4;audioEl.currentTime=3.1;audioEl.paused=true;vmctx.calibrateRhythmTiming();
 assert(state.cursorRhythmNeedsGenerate);assert($('cursorSave').disabled);
 vmctx.generateRhythmTiming();assert(Math.abs(state.cursorDraft.at(-1).time-3.1)<1e-6);
+
+// v1.4: paste remains armed for every following line until explicitly ended.
+Object.assign(state,{role:'director',cursorEdit:true,cursorPhase:'rhythm',cursorDraft:structuredClone(copySource),cursorRhythmConfig:{bpm:120,start:0,defaultBeats:1},cursorRhythmNeedsGenerate:false,cursorDirty:false,cursorSelected:0,markerEdit:false,dirty:false,savingSync:false,cursorGuides:[]});
+vmctx.beginCopyLine();vmctx.pickCopyLine(1);vmctx.beginPasteLine();
+vmctx.handleLinePick({clientX:100,clientY:600},1);vmctx.handleLinePick({clientX:800,clientY:600},1);
+assert.equal($('cursorPasteLine').attrs['aria-pressed'],'true');assert.equal($('cursorCancelLine').textContent,'Done pasting');assert.match($('cursorLineStatus').textContent,/next empty line/);
+vmctx.handleLinePick({clientX:200,clientY:500},2);vmctx.handleLinePick({clientX:600,clientY:500},2);
+assert.equal(state.cursorDraft.length,10);assert(state.cursorRhythmNeedsGenerate);
+assert.equal(state.cursorDraft.filter(p=>p.page===2&&p.y===.5&&p.rhythmRest).length,1);
+vmctx.cancelLinePick();assert.equal($('cursorPasteLine').attrs['aria-pressed'],'false');assert(!vmctx.handleLinePick({clientX:100,clientY:700},2));
+vmctx.beginPasteLine();vmctx.handleLinePick({clientX:100,clientY:400},1);vmctx.handleLinePick({clientX:800,clientY:400},1);
+assert.equal(state.cursorDraft.length,10);assert.match($('cursorLineStatus').textContent,/next empty line/);
+vmctx.generateRhythmTiming();assert.equal($('cursorPasteLine').attrs['aria-pressed'],'false');assert(!$('cursorSave').disabled);
+assert.deepEqual(state.markers,markers);
+
+// v1.4: once a new line is anchored, prompt for count, including both endpoints.
+// Empty/invalid counts do not modify points; existing rows are never overwritten.
+Object.assign(state,{cursorPhase:'placement',cursorDraft:structuredClone(copySource),cursorRhythmConfig:null,cursorRhythmNeedsGenerate:false,cursorDirty:false,cursorGuides:[],cursorAlignment:null});
+vmctx.startCursorGuide();vmctx.addCursorPoint({clientX:100,clientY:600},1);vmctx.addCursorPoint({clientX:800,clientY:620},1);
+assert(!$('cursorGuideCountTools').hidden);
+$('cursorGuideCount').value='2.5';vmctx.fillGuideCount();assert.equal(state.cursorDraft.length,4);assert(!$('cursorGuideCountTools').hidden);
+$('cursorGuideCount').value='8';vmctx.fillGuideCount();assert.equal(state.cursorDraft.length,12);assert($('cursorGuideCountTools').hidden);
+assert.deepEqual(state.cursorDraft.filter(p=>p.page===1&&p.y===.6).map(p=>p.x),[.1,.2,.3,.4,.5,.6,.7,.8]);
+assert(state.cursorDraft.filter(p=>p.page===1&&p.y===.6).every(p=>p.time===null));
+assert.deepEqual(state.cursorDraft.slice(0,3),copySource.slice(0,3));assert.deepEqual(state.cursorDraft.at(-1),copySource.at(-1));assert($('cursorSave').disabled);
+vmctx.startCursorGuide();vmctx.addCursorPoint({clientX:200,clientY:300},2);vmctx.addCursorPoint({clientX:700,clientY:310},2);
+$('cursorGuideCount').value='1';vmctx.fillGuideCount();assert.equal(state.cursorDraft.filter(p=>p.page===2&&p.y===.3)[0].x,.2);
+vmctx.startCursorGuide();vmctx.addCursorPoint({clientX:100,clientY:600},1);vmctx.addCursorPoint({clientX:800,clientY:600},1);assert($('cursorGuideCountTools').hidden);assert.equal(state.cursorDraft.length,13);
+vmctx.startCursorGuide();vmctx.addCursorPoint({clientX:100,clientY:700},1);vmctx.addCursorPoint({clientX:800,clientY:700},1);vmctx.cancelGuideCount();assert($('cursorGuideCountTools').hidden);assert.equal(state.cursorDraft.length,13);vmctx.addCursorPoint({clientX:200,clientY:700},1);assert.equal(state.cursorDraft.length,14);
+vmctx.setCursorPass('rhythm');vmctx.generateRhythmTiming();assert(!$('cursorSave').disabled);
+console.log('PASS: continuous paste, cancel/generate stops paste; evenly spaced guide counts, invalid and single-point counts, skip, no overwrite, regenerate timing.');
