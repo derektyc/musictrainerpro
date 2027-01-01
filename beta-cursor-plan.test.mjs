@@ -210,3 +210,29 @@ click(4);assert(!$('rhythmPalette').hidden);assert.equal($('cursorRhythmChoose')
 vmctx.generateRhythmTiming();assert(!$('cursorSave').disabled);assert(!state.cursorRhythmNeedsGenerate);assert.deepEqual(state.markers,markers);
 state.role='teacher';const original=structuredClone(state.cursorDraft);vmctx.selectRhythmPoint(1,{ctrlKey:true});vmctx.setRhythmPoints([1,2],{rhythmBeats:4});assert.deepEqual(state.cursorDraft,original);
 console.log('PASS: Ctrl/Cmd individual selection, Shift range, multi-select tap, bulk notes/rests/default, deselect, preserve tempo, geometry and existing timings until generate, repeat independence and director restriction.');
+
+// Version 1.6: group edits never reorder points or discard saved timestamps.
+const groupSource=[.1,.2,.35,.55,.8].map((x,i)=>({page:1,x,y:.4,time:i*.5,rhythmBeats:i===2?.5:1,rhythmRest:i===3,rhythmTempo:i===1?90:null}));
+const geometryOnly=(p)=>p.map(({x,...other})=>other);
+let group=plan.moveCursorGroup(groupSource,[1,2],.1);
+assert(group.ok);assert.deepEqual(group.points.map(p=>p.x),[.1,.3,.45,.55,.8]);assert.deepEqual(geometryOnly(group.points),geometryOnly(groupSource));
+group=plan.moveCursorGroup(groupSource,[1,2],.9);assert(group.ok);assert(group.points[2].x<.55);assert.equal(group.points[0].x,.1);
+group=plan.moveCursorGroup(groupSource,[0,1],-.9);assert(group.ok);assert.equal(group.points[0].x,0);
+group=plan.moveCursorGroup([...groupSource,{page:2,x:.9,y:.4,time:4}],[1,5],.5);assert(group.ok);assert.equal(group.points[5].x,1);assert.equal(group.points[1].x,.3);
+group=plan.spaceCursorGroup(groupSource,[1,2,3],10);assert(group.ok);assert.deepEqual(group.points.map(p=>p.x),[.1,.2,.3,.4,.8]);assert.deepEqual(geometryOnly(group.points),geometryOnly(groupSource));
+assert(!plan.spaceCursorGroup(groupSource,[1,3],10).ok);assert(!plan.spaceCursorGroup(groupSource,[2,3,4],50).ok);assert(!plan.spaceCursorGroup(groupSource,[1,2],.05).ok);
+assert(!plan.spaceCursorGroup([...groupSource,{page:2,x:.9,y:.4,time:4}],[1,5],10).ok);
+Object.assign(state,{role:'director',cursorEdit:true,cursorPhase:'placement',cursorDirty:false,cursorRhythmNeedsGenerate:false,cursorRhythmConfig:null,cursorDraft:structuredClone(groupSource),cursorGuides:[{page:1,y:.4,start:.1,end:.8,explicit:true}],cursorAlignment:null,cursorGuideStage:null,cursorGuideCountPending:null});
+vmctx.deselectPlacement();vmctx.selectPlacementPoint(1,{ctrlKey:true});vmctx.selectPlacementPoint(3,{shiftKey:true});
+assert.match($('cursorGroupStatus').textContent,/3 selected/);
+$('cursorGroupGap').value='10';vmctx.applyGroupSpacing();assert.deepEqual(state.cursorDraft.map(p=>p.x),[.1,.2,.3,.4,.8]);assert.deepEqual(geometryOnly(state.cursorDraft),geometryOnly(groupSource));assert.match($('cursorGroupStatus').textContent,/3 selected/);
+const preDrag=structuredClone(state.cursorDraft);
+const dot=state.pages.get(1).div.children.find(x=>x.dataset.point==='2');const listeners={};
+dot.addEventListener=(k,f)=>listeners[k]=f;dot.removeEventListener=(k)=>delete listeners[k];dot.setPointerCapture=()=>{};
+vmctx.dragCursorDot(dot,{button:0,clientX:200,clientY:400,pointerId:1,preventDefault(){},stopPropagation(){}},1);
+listeners.pointermove({clientX:250,clientY:400});listeners.pointerup({stopPropagation(){}});
+assert.deepEqual(state.cursorDraft.map(p=>p.x),[.1,.25,.35,.45,.8]);assert.deepEqual(geometryOnly(state.cursorDraft),geometryOnly(preDrag));assert.match($('cursorGroupStatus').textContent,/3 selected/);assert.deepEqual(state.markers,markers);
+vmctx.togglePlacementMulti();vmctx.selectPlacementPoint(0);vmctx.selectPlacementPoint(2);assert.match($('cursorGroupStatus').textContent,/2 selected/);
+vmctx.deselectPlacement();assert.match($('cursorGroupStatus').textContent,/0 selected/);
+state.role='student';const unchanged=structuredClone(state.cursorDraft);vmctx.applyGroupSpacing();assert.deepEqual(state.cursorDraft,unchanged);
+console.log('PASS: group selection and drag preserve spacing, timing, notes/rests, row and existing markers; page and neighboring beat bounds, spacing adjustment, mode reset, director-only.');
