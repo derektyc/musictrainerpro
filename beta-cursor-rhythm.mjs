@@ -4,25 +4,39 @@
 export const RHYTHM_VALUES=[
  [4,'Whole (4 beats)'],[3,'Dotted half (3)'],[2,'Half (2)'],[1.5,'Dotted quarter (1½)'],[1,'Quarter (1)'],[.75,'Dotted eighth (¾)'],[2/3,'Quarter triplet (⅔)'],[.5,'Eighth (½)'],[1/3,'Eighth triplet (⅓)'],[.375,'Dotted 16th (⅜)'],[.25,'16th (¼)'],[1/6,'16th triplet (⅙)'],[.125,'32nd (⅛)']
 ];
-export function calculateRhythmTimes(points,{bpm,start,duration,defaultBeats=1}){
+export function repeatOrder(count,repeats=[]){
+ if(!Array.isArray(repeats)||repeats.length>100)return null;
+ let last=-1,order=[];
+ for(const r of repeats){
+  if(!r||!Number.isInteger(r.first)||!Number.isInteger(r.last)||!Number.isInteger(r.plays)||r.first<=last||r.first<0||r.last<r.first||r.last>=count||r.plays<2||r.plays>16)return null;
+  last=r.last;
+ }
+ const byStart=new Map(repeats.map(r=>[r.first,r]));
+ for(let i=0;i<count;i++){const range=byStart.get(i);if(!range)order.push(i);else{for(let pass=0;pass<range.plays;pass++)for(let j=i;j<=range.last;j++)order.push(j);i=range.last}if(order.length>5000)return null}
+ return order;
+}
+export function calculateRhythmTimes(points,{bpm,start,duration,defaultBeats=1,repeats=[]}){
  const invalid=error=>({ok:false,error});
  if(!points.length)return invalid('Place at least one cursor point first.');
  if(!Number.isFinite(bpm)||bpm<20||bpm>400)return invalid('Tempo must be 20–400 BPM.');
  if(!Number.isFinite(start)||start<0||start>duration)return invalid('First beat must be within the audio duration.');
  if(!Number.isFinite(defaultBeats)||defaultBeats<=0||defaultBeats>64)return invalid('Choose a positive default duration.');
- let tempo=bpm,clock=start,beats=0,last=-Infinity;const mapped=[];
+ const order=repeatOrder(points.length,repeats);if(!order)return invalid('Repeat ranges must not overlap, and the expanded guide is limited to 5,000 points.');
+ let tempo=bpm,clock=start,beats=0,last=-Infinity;const mapped=[],playbackPoints=[],lengths=[];
  for(let i=0;i<points.length;i++){
   const point=points[i],length=point.rhythmBeats??defaultBeats;
   if(!Number.isFinite(length)||length<1/64||length>64)return invalid('Invalid duration at point #'+(i+1)+'.');
-  if(point.rhythmTempo!=null){
-   tempo=point.rhythmTempo;
-   if(!Number.isFinite(tempo)||tempo<20||tempo>400)return invalid('Invalid tempo at point #'+(i+1)+'.');
-  }
-  const time=Number(clock.toFixed(6));
-  if(time>duration+1e-7||time<=last)return invalid('Point #'+(i+1)+' falls outside the audio or overlaps another point. Check the tempo, rests and first beat.');
-  mapped.push({...point,time:Math.min(time,duration)});last=time;clock+=60/tempo*length;beats+=length;
+  if(point.rhythmTempo!=null){tempo=point.rhythmTempo;if(!Number.isFinite(tempo)||tempo<20||tempo>400)return invalid('Invalid tempo at point #'+(i+1)+'.')}
+  lengths.push({seconds:60/tempo*length,beats:length});
  }
- return {ok:true,points:mapped,end:clock,beats};
+ for(const i of order){
+  const time=Number(clock.toFixed(6));
+  if(time>duration+1e-7||time<=last)return invalid('Playback point falls outside the audio or overlaps another point. Check tempo, repeats and first beat.');
+  const point={...points[i],time:Math.min(time,duration)};
+  if(mapped[i]===undefined)mapped[i]=point;
+  playbackPoints.push(point);last=time;clock+=lengths[i].seconds;beats+=lengths[i].beats;
+ }
+ return {ok:true,points:mapped,playbackPoints,end:clock,beats};
 }
 
 // Self-contained vector notation; no platform-dependent music font required.
@@ -48,16 +62,26 @@ export function rhythmNotation(beats,rest=false){
 const allowedBeat=b=>RHYTHM_VALUES.some(([v])=>v===b);
 export function rhythmPlan(points,cfg){
  if(!cfg||!points.length)return null;
- const plan={bpm:cfg.bpm,start:cfg.start,defaultBeats:cfg.defaultBeats,values:points.map(p=>[p.rhythmBeats??null,p.rhythmRest?1:0,p.rhythmTempo??null])};
- return restoreRhythmPlan(plan,points)?plan:null;
+ const plan={bpm:cfg.bpm,start:cfg.start,defaultBeats:cfg.defaultBeats,values:points.map(p=>[p.rhythmBeats??null,p.rhythmRest?1:0,p.rhythmTempo??null]),...(cfg.repeats?.length?{repeats:cfg.repeats.map(r=>({...r}))}:{})};
+ const generated=calculateRhythmTimes(points,{...cfg,duration:Infinity});
+ return generated.ok&&restoreRhythmPlan(plan,generated.playbackPoints)&&generated.points.every((p,i)=>Math.abs(p.time-points[i].time)<=.00002)?plan:null;
 }
 export function restoreRhythmPlan(plan,points){
- if(!plan||!Array.isArray(plan.values)||plan.values.length!==points.length||!points.length||!allowedBeat(plan.defaultBeats))return null;
+ if(!plan||!Array.isArray(plan.values)||!points.length||!allowedBeat(plan.defaultBeats))return null;
  if(!plan.values.every(v=>Array.isArray(v)&&v.length===3&&(v[0]===null||allowedBeat(v[0]))&&(v[1]===0||v[1]===1)&&(v[2]===null||Number.isFinite(v[2])&&v[2]>=20&&v[2]<=400)))return null;
- const cfg={bpm:plan.bpm,start:plan.start,defaultBeats:plan.defaultBeats};
- const draft=points.map((p,i)=>({...p,rhythmBeats:plan.values[i][0],rhythmRest:!!plan.values[i][1],rhythmTempo:plan.values[i][2]}));
+ const order=repeatOrder(plan.values.length,plan.repeats??[]);if(!order||order.length!==points.length)return null;
+ const cfg={bpm:plan.bpm,start:plan.start,defaultBeats:plan.defaultBeats,...(plan.repeats?.length?{repeats:plan.repeats.map(r=>({...r}))}:{})};
+ const draft=[];
+ for(let j=0;j<order.length;j++){const i=order[j],p=points[j],v=plan.values[i];if(!draft[i])draft[i]={...p,rhythmBeats:v[0],rhythmRest:!!v[1],rhythmTempo:v[2]};else if(p.page!==draft[i].page||p.x!==draft[i].x||p.y!==draft[i].y)return null}
  const generated=calculateRhythmTimes(draft,{...cfg,duration:Infinity});
- return generated.ok&&generated.points.every((p,i)=>Number.isFinite(points[i].time)&&Math.abs(p.time-points[i].time)<=.00002)?{cfg,draft}:null;
+ return generated.ok&&generated.playbackPoints.every((p,i)=>Number.isFinite(points[i].time)&&Math.abs(p.time-points[i].time)<=.00002)?{cfg,draft}:null;
+}
+const repeatCache=new WeakMap();
+export function repeatedCursorAt(points,time){
+ if(!points?.length||!Number.isFinite(time))return null;
+ let flags=repeatCache.get(points);if(!flags){const seen=new Set();flags=points.map(p=>{const key=[p.page,p.x,p.y].join('|'),again=seen.has(key);seen.add(key);return again});repeatCache.set(points,flags)}
+ let lo=0,hi=points.length;while(lo<hi){const m=(lo+hi)>>>1;if(points[m].time<=time)lo=m+1;else hi=m}
+ return lo&&flags[lo-1]?points[lo-1]:null;
 }
 export function shiftRhythmPlan(plan,points,offset){
  if(!plan||!Number.isFinite(offset))return null;
