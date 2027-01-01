@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import * as plan from './beta-cursor-plan.mjs';
-import {RHYTHM_VALUES,calculateRhythmTimes,rhythmNotation,rhythmPlan,restoreRhythmPlan,shiftRhythmPlan} from './beta-cursor-rhythm.mjs';
+import {RHYTHM_VALUES,calculateRhythmTimes,rhythmNotation,rhythmPlan,restoreRhythmPlan,shiftRhythmPlan,fitRhythmTempo} from './beta-cursor-rhythm.mjs';
 import {cursorPoseAt,cursorTrailAt} from './beta-cursor-animation.mjs';
 const {createCursorDraft,planCursorPoint,setCursorDraftTime,moveCursorDraftPoint,validateCursorDraft}=plan;
 const saved=[{time:1,page:1,x:.2,y:.4},{time:3,page:1,x:.5,y:.4}];
@@ -28,7 +28,7 @@ const markers=[{time:0,page:1,progress:.4},{time:10,page:2,progress:.4}];
 const state={role:'director',view:'player',doc:{numPages:2},track:{id:'audio'},pdf:{id:'pdf'},markers,cursorPoints:structuredClone(saved),cursorEdit:false,cursorDirty:false,cursorDraft:null,cursorTimedDraft:[],cursorSelected:-1,cursorAlignment:null,cursorAutoBefore:null,cursorPhase:'placement',markerEdit:false,dirty:false,drawMode:false,auto:true,loop:true,pages:new Map([[1,{div:new E()}],[2,{div:new E()}]])};
 const node=(tag,text,cls)=>Object.assign(new E(),{textContent:text,cls});
 const btn=(label,onclick)=>Object.assign(new E(),{textContent:label,onclick});
-const vmctx=vm.createContext({...plan,RHYTHM_VALUES,calculateRhythmTimes,rhythmNotation,rhythmPlan,restoreRhythmPlan,shiftRhythmPlan,cursorPoseAt,cursorTrailAt,state,$,document,audioEl,score:new E(),node,btn,field:()=>new E(),text:(id,t)=>$(id).textContent=t,canPlay:()=>true,position:()=>audioEl.currentTime,duration:()=>20,clamp:(v,a,b)=>Math.max(a,Math.min(b,v)),prefs:{cursor:true},cancelCount(){},cancelJump(){},syncToTime(){sync++},renderCursorStartMarker(){},updateControls(){},updateLoopUI(){},toast:m=>toasts.push(m),setDrawMode(){},confirm:()=>true,seekTo(){},handleMarkerKey:()=>false,markerDigits:'',clearMarkerDigits(){},isInkUndoShortcut:()=>false,inkUndoHold:{stop(){}}});
+const vmctx=vm.createContext({...plan,RHYTHM_VALUES,calculateRhythmTimes,rhythmNotation,rhythmPlan,restoreRhythmPlan,shiftRhythmPlan,fitRhythmTempo,cursorPoseAt,cursorTrailAt,state,$,document,audioEl,score:new E(),node,btn,field:()=>new E(),text:(id,t)=>$(id).textContent=t,canPlay:()=>true,position:()=>audioEl.currentTime,duration:()=>20,clamp:(v,a,b)=>Math.max(a,Math.min(b,v)),prefs:{cursor:true},cancelCount(){},cancelJump(){},syncToTime(){sync++},renderCursorStartMarker(){},updateControls(){},updateLoopUI(){},toast:m=>toasts.push(m),setDrawMode(){},confirm:()=>true,seekTo(){},handleMarkerKey:()=>false,markerDigits:'',clearMarkerDigits(){},isInkUndoShortcut:()=>false,inkUndoHold:{stop(){}}});
 vm.runInContext(src.slice(src.indexOf('let lineCursorElement'),src.indexOf('async function saveCursorPoints')),vmctx);
 vm.runInContext(src.slice(src.indexOf("document.addEventListener('keydown',e=>{"),src.indexOf("window.addEventListener('beforeunload'")),vmctx);
 vmctx.toggleCursorEdit();assert.deepEqual(state.cursorDraft,saved);assert(!state.cursorDirty&&state.cursorEdit&&audioEl.paused&&!state.auto);
@@ -139,3 +139,13 @@ assert.equal(state.cursorDraft.length,7);assert(state.cursorRhythmNeedsGenerate)
 vmctx.generateRhythmTiming();assert(!state.cursorRhythmNeedsGenerate);assert(!$('cursorSave').disabled);assert.deepEqual(state.markers,markers);
 assert(vmctx.lineCopyAllowed());state.role='student';assert(!vmctx.lineCopyAllowed());state.role='director';
 console.log('PASS: line copy/paste across pages, scaled uneven spacing, duration/rest only, repeat range guards, real editor controls, generation, director restriction.');
+
+// Deleting a beat from a generated map must not silently retain old downstream timings.
+state.cursorDraft=calculateRhythmTimes(Array.from({length:6},(_,i)=>({page:1,x:.1+i*.1,y:.2,rhythmBeats:1})),{bpm:120,start:1,defaultBeats:1,duration:20}).points;
+state.cursorRhythmConfig={bpm:120,start:1,defaultBeats:1};state.cursorRhythmNeedsGenerate=false;state.cursorPhase='placement';
+vmctx.commitCursorDraft(state.cursorDraft.filter((_,i)=>i!==2),0);
+assert(state.cursorRhythmNeedsGenerate);assert($('cursorSave').disabled);
+vmctx.setCursorPass('rhythm');vmctx.generateRhythmTiming();assert.equal(state.cursorDraft.at(-1).time,3);
+state.cursorSelected=4;audioEl.currentTime=3.1;audioEl.paused=true;vmctx.calibrateRhythmTiming();
+assert(state.cursorRhythmNeedsGenerate);assert($('cursorSave').disabled);
+vmctx.generateRhythmTiming();assert(Math.abs(state.cursorDraft.at(-1).time-3.1)<1e-6);
