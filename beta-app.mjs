@@ -2,7 +2,7 @@ import {createScoreCache,scoreRevisionKey} from './beta-score-cache.mjs?v=1.1';
 import {RHYTHM_VALUES,calculateRhythmTimes,rhythmNotation,rhythmPlan,restoreRhythmPlan,shiftRhythmPlan,repeatedCursorAt,repeatOrder,fitRhythmTempo} from './beta-cursor-rhythm.mjs?v=1.3';
 import {alignCursorStart} from './beta-cursor-offset.mjs?v=20261231-24';
 import {cursorPoseAt,cursorTrailAt} from './beta-cursor-animation.mjs?v=1.3';
-import {createCursorDraft,pendingCursorIndex,cursorDraftProgress,planCursorPoint,planSpacedCursorPoint,moveCursorGeometry,cursorGuideAt,makeCursorGuide,inferCursorGuides,setCursorDraftTime,moveCursorDraftPoint,validateCursorDraft,copyCursorLine,pasteCursorLine} from './beta-cursor-plan.mjs?v=1.2';
+import {createCursorDraft,pendingCursorIndex,cursorDraftProgress,planCursorPoint,planSpacedCursorPoint,moveCursorGeometry,cursorGuideAt,makeCursorGuide,inferCursorGuides,setCursorDraftTime,moveCursorDraftPoint,validateCursorDraft,copyCursorLine,pasteCursorLine,moveCursorGroup,spaceCursorGroup} from './beta-cursor-plan.mjs?v=1.6';
 import {normaliseCursorPoints,shiftCursorPoints,findCursorReuseTargets} from './beta-cursor.mjs?v=20261231-23';
 import {createPlayerSearch} from './beta-player-search.mjs?v=1.1';
 import {createInkHistory,isInkUndoShortcut,createInkUndoHold} from './beta-ink-history.mjs?v=20261231-21';
@@ -89,7 +89,7 @@ const bulkSync=createBulkSync({state,authClient,fetchMedia,showDialog,closeDialo
 const songLibrary=createSongLibrary({state,$,drive,exact,fileJson,loadCatalogue,pdfFor,openTrack,idbGet,toast,API,UPLOAD,LEGACY_MANIFEST,authClient,assignResource,downloadResource,matchingVersions,openBulkSync:bulkSync.open});
 function renderLibrary(){songLibrary.render()}
 function localDialog(){if(state.role!=='director')return;let form=node('form',null,'file-pick');let a=node('label','Audio (MP3, WAV, M4A…)'),aInput=document.createElement('input');aInput.type='file';aInput.accept='audio/*,.mp3,.wav,.m4a,.ogg,.flac';aInput.id='localAudio';a.append(aInput);let p=node('label','PDF score'),pInput=document.createElement('input');pInput.type='file';pInput.accept='application/pdf,.pdf';pInput.id='localPDF';p.append(pInput);let actions=node('div',null,'actions'),submit=btn('Open files',()=>{},'primary');submit.type='submit';actions.append(btn('Cancel',closeDialog),submit);form.append(a,p,node('p','Files are read locally in your browser. They are not uploaded or added to Google Drive.','note'),actions);form.onsubmit=e=>{e.preventDefault();let af=aInput.files[0],pf=pInput.files[0];if(!af&&!pf){toast('Choose audio or a PDF.');return}closeDialog();openLocal(af,pf)};showDialog('Open local files', [form])}
-function stopMedia(){clearRhythmSelection();state.cursorGuideCountPending=null;cursorLineClipboard=null;cursorLineMode=null;cursorLineStart=null;currentScoreKey=null;state.syncedMasterId=null;syncReuse.reset();cancelJump();resetScrub();setDrawMode(false,false);state.inkStrokes.clear();inkHistory.reset();state.inkSize=1;refreshInkTools();setFullSyncDrawer(false);setCentreSpace(false);$('syncCrosshair').hidden=true;state.loadToken++;state.pdfToken++;state.countToken++;mediaAbort?.abort();mediaAbort=null;cancelAnimationFrame(state.raf);state.raf=0;audioEl.pause();audioEl.removeAttribute('src');audioEl.load();if(state.audioURL){URL.revokeObjectURL(state.audioURL);state.audioURL=null}state.pdfObserver?.disconnect();state.pdfObserver=null;state.loadingTask?.destroy()?.catch?.(()=>{});state.loadingTask=null;state.doc=null;state.pages.clear();score.replaceChildren();state.markers=[];state.cursorPoints=[];state.cursorEdit=false;state.cursorDirty=false;state.cursorShiftPending=false;cursorStartDrag=null;state.cursorDraft=null;state.cursorTimedDraft=[];state.cursorPhase='placement';state.cursorSelected=-1;state.cursorAlignment=null;state.cursorGuides=[];state.cursorGuideStage=null;state.cursorGuideStart=null;state.cursorRhythmConfig=null;state.cursorRhythmNeedsGenerate=false;state.cursorRepeatPick=null;state.cursorAutoBefore=null;score.classList.remove('cursor-editing');clearMarkerDigits();renderTimelineMarkers();renderCursorPoints();state.dirty=false;state.markerEdit=false;state.loop=false;state.cacheUse=[];state.activePage=1;state.manualPage=1;state.lastPos=null;state.track=null;state.pdf=null}
+function stopMedia(){clearRhythmSelection();clearPlacementSelection();state.cursorGuideCountPending=null;cursorLineClipboard=null;cursorLineMode=null;cursorLineStart=null;currentScoreKey=null;state.syncedMasterId=null;syncReuse.reset();cancelJump();resetScrub();setDrawMode(false,false);state.inkStrokes.clear();inkHistory.reset();state.inkSize=1;refreshInkTools();setFullSyncDrawer(false);setCentreSpace(false);$('syncCrosshair').hidden=true;state.loadToken++;state.pdfToken++;state.countToken++;mediaAbort?.abort();mediaAbort=null;cancelAnimationFrame(state.raf);state.raf=0;audioEl.pause();audioEl.removeAttribute('src');audioEl.load();if(state.audioURL){URL.revokeObjectURL(state.audioURL);state.audioURL=null}state.pdfObserver?.disconnect();state.pdfObserver=null;state.loadingTask?.destroy()?.catch?.(()=>{});state.loadingTask=null;state.doc=null;state.pages.clear();score.replaceChildren();state.markers=[];state.cursorPoints=[];state.cursorEdit=false;state.cursorDirty=false;state.cursorShiftPending=false;cursorStartDrag=null;state.cursorDraft=null;state.cursorTimedDraft=[];state.cursorPhase='placement';state.cursorSelected=-1;state.cursorAlignment=null;state.cursorGuides=[];state.cursorGuideStage=null;state.cursorGuideStart=null;state.cursorRhythmConfig=null;state.cursorRhythmNeedsGenerate=false;state.cursorRepeatPick=null;state.cursorAutoBefore=null;score.classList.remove('cursor-editing');clearMarkerDigits();renderTimelineMarkers();renderCursorPoints();state.dirty=false;state.markerEdit=false;state.loop=false;state.cacheUse=[];state.activePage=1;state.manualPage=1;state.lastPos=null;state.track=null;state.pdf=null}
 function confirmLeave(){return !(state.dirty||state.cursorDirty)||confirm('Leave without saving edited '+(state.dirty&&state.cursorDirty?'sync lines and Rhythm Guide points':state.cursorDirty?'Rhythm Guide points':'sync lines')+'?')}
 function cfgFor(track,pdf,localKey){let n=track&&pdf?(state.local?safely(()=>JSON.parse(localStorage.getItem(localKey)),null):state.pro.entries?.[track.id]):null;if(n&&(!track||state.local||n.pdfId===pdf.id))return {...n,markers:normaliseMarkers(n.markers)};if(track?.legacy&&pdf&&track.linkedPdf===pdf.id)return {...track.legacy,markers:normaliseMarkers(track.legacy.markers)};return {startPage:1,endPage:0,startTime:0,endTime:0,markers:[]}}
 async function openTrack(track,pdf,fullscreen=false){if(state.savingSync){toast('Wait for sync saving to finish.');return}if(!state.authSession||!authClient.session){showAccountLogin();return}if(!confirmLeave())return;stopMedia();state.local=false;state.track=track;state.pdf=pdf;state.cfg=cfgFor(track,pdf);state.markers=state.cfg.markers||[];state.cursorPoints=normaliseCursorPoints(state.cfg.cursorPoints);await openMedia(track?signal=>fetchMedia(track,signal):null,pdf?signal=>fetchVerifiedMedia(pdf,signal):null,fullscreen)}
@@ -186,12 +186,12 @@ function toggleScoreCursor(){prefs.cursor=!prefs.cursor;safely(()=>localStorage.
 let cursorPreviewElement=null,cursorSuppressClickUntil=0;
 function hideCursorPreview(){cursorPreviewElement?.remove();cursorPreviewElement=null}
 function cursorGeometry(event,page){const r=state.pages.get(page)?.div.getBoundingClientRect();if(!r||!r.width||!r.height)return null;return {page,x:clamp((event.clientX-r.left)/r.width,0,1),y:clamp((event.clientY-r.top)/r.height,0,1)}}
-function placementAllowed(){return state.role==='director'&&state.cursorEdit&&state.cursorPhase==='placement'&&!state.savingSync&&cursorReady()}
+function placementAllowed(){return state.role==='director'&&state.cursorEdit&&state.cursorPhase==='placement'&&!state.savingSync&&!state.markerEdit&&!state.dirty&&cursorReady()}
 function activeCursorGuide(g){
  return cursorGuideAt(state.cursorGuides||[],g)||((state.cursorAlignment?.page===g.page&&Math.abs(g.y-state.cursorAlignment.y)<=.045&&g.x>=(state.cursorAlignment.start??0)&&g.x<=(state.cursorAlignment.end??1))?state.cursorAlignment:null);
 }
 function previewCursorPoint(event,page){
- if(!placementAllowed()||cursorLineMode||state.cursorDrag||state.cursorGuideStage==='start'){hideCursorPreview();return}
+ if(!placementAllowed()||cursorLineMode||placementMultiMode||state.cursorDrag||state.cursorGuideStage==='start'){hideCursorPreview();return}
  const g=cursorGeometry(event,page);if(!g){hideCursorPreview();return}
  const guide=state.cursorGuideStage==='end'?state.cursorGuideStart:activeCursorGuide(g);
  if(!guide||guide.page!==page){hideCursorPreview();return}
@@ -201,24 +201,69 @@ function previewCursorPoint(event,page){
  cursorPreviewElement.style.left=g.x*100+'%';cursorPreviewElement.style.top=guide.y*100+'%';
 }
 function startCursorGuide(){
- if(!placementAllowed())return;state.cursorGuideCountPending=null;cursorLineMode=null;cursorLineStart=null;state.cursorGuideStage='start';state.cursorGuideStart=null;state.cursorAlignment=null;renderCursorPoints();cursorEditorStatus('Click the left start of the line, then the right end. No beats are created yet.');
+ if(!placementAllowed())return;clearPlacementSelection();state.cursorGuideCountPending=null;cursorLineMode=null;cursorLineStart=null;state.cursorGuideStage='start';state.cursorGuideStart=null;state.cursorAlignment=null;renderCursorPoints();cursorEditorStatus('Click the left start of the line, then the right end. No beats are created yet.');
+}
+let placementSelection=[],placementAnchor=-1,placementMultiMode=false;
+function clearPlacementSelection(){placementSelection=[];placementAnchor=-1;placementMultiMode=false}
+function placementPointSelected(index){return placementSelection.length?placementSelection.includes(index):state.cursorSelected===index}
+function placementIndexes(){return placementSelection.length?[...placementSelection]:cursorDraft()[state.cursorSelected]?[state.cursorSelected]:[]}
+function placementSelectionAllowed(){return placementAllowed()&&!cursorLineMode&&!state.cursorGuideStage&&!state.cursorGuideCountPending}
+function selectPlacementPoint(index,event={}){
+ if(!placementSelectionAllowed()||!cursorDraft()[index])return;
+ const modified=event.shiftKey||event.ctrlKey||event.metaKey||placementMultiMode;
+ if(modified){
+  event.preventDefault?.();
+  const previous=placementSelection.length?[...placementSelection]:placementMultiMode?[]:placementIndexes();
+  if(event.shiftKey){const first=placementAnchor>=0?placementAnchor:state.cursorSelected>=0?state.cursorSelected:index;placementAnchor=first;placementSelection=Array.from({length:Math.abs(index-first)+1},(_,i)=>Math.min(first,index)+i);if(event.ctrlKey||event.metaKey)placementSelection=[...new Set([...previous,...placementSelection])].sort((a,b)=>a-b)}
+  else{placementSelection=previous.includes(index)?previous.filter(i=>i!==index):[...previous,index].sort((a,b)=>a-b);placementAnchor=index}
+  state.cursorSelected=placementSelection.includes(index)?index:placementSelection.at(-1)??-1;
+ }else{clearPlacementSelection();state.cursorSelected=index;placementAnchor=index}
+ const ids=placementIndexes();if(ids.length>1){const xs=ids.map(i=>cursorDraft()[i].x).sort((a,b)=>a-b);$('cursorGroupGap').value=String(Math.max(.1,Number(((xs.at(-1)-xs[0])*100/(xs.length-1)).toFixed(2))))}
+ renderCursorPoints();
+}
+function togglePlacementMulti(){if(!placementSelectionAllowed())return;if(placementMultiMode){clearPlacementSelection()}else{clearPlacementSelection();placementMultiMode=true;state.cursorSelected=-1}renderCursorPoints()}
+function deselectPlacement(){clearPlacementSelection();state.cursorSelected=-1;renderCursorPoints()}
+function expandGuidesForGroup(points,ids){
+ for(const guide of [...(state.cursorGuides||[]),state.cursorAlignment].filter(Boolean)){
+  const row=ids.map(i=>points[i]).filter(p=>p.page===guide.page&&Math.abs(p.y-guide.y)<1e-8);
+  if(row.length){guide.start=Math.min(guide.start??0,...row.map(p=>p.x));guide.end=Math.max(guide.end??1,...row.map(p=>p.x))}
+ }
+}
+function applyGroupSpacing(){
+ if(!placementSelectionAllowed())return;const ids=placementIndexes(),result=spaceCursorGroup(cursorDraft(),ids,Number($('cursorGroupGap').value));
+ if(!result.ok){toast(result.error);return}
+ expandGuidesForGroup(result.points,ids);commitCursorDraft(result.points,state.cursorSelected,true);cursorEditorStatus('Adjusted spacing of '+ids.length+' balls. Timing and rhythm unchanged.');
 }
 function dragCursorDot(dot,event,index){
  if(cursorLineMode)return;
- if(!placementAllowed()||state.cursorGuideStage||event.button!==0)return;
+ if(!placementAllowed()||state.cursorGuideStage||state.cursorGuideCountPending||event.button!==0)return;
  event.preventDefault();event.stopPropagation();const p=cursorDraft()[index];if(!p)return;
- const startX=event.clientX;state.cursorDrag=true;let x=p.x,moved=false;
+ // Modifier clicks change selection, not geometry. Pointer-up handles single
+ // click versus drag so a selected ball can be dragged without deselecting it.
+ const modified=event.ctrlKey||event.metaKey||event.shiftKey;
+ const ids=placementIndexes(),group=ids.length>1&&ids.includes(index)&&!modified;
+ const startX=event.clientX,rect=state.pages.get(p.page).div.getBoundingClientRect(),base=cursorDraft();state.cursorDrag=true;let x=p.x,moved=false,groupResult=null;
  const guide=activeCursorGuide(p)||{start:0,end:1};
- const move=e=>{if(Math.abs(e.clientX-startX)>3)moved=true;if(!moved)return;const g=cursorGeometry(e,p.page);if(!g)return;x=clamp(g.x,guide.start??0,guide.end??1);dot.style.left=x*100+'%'};
- const finish=e=>{e.stopPropagation();cursorSuppressClickUntil=Date.now()+250;state.cursorDrag=false;dot.removeEventListener('pointermove',move);dot.removeEventListener('pointerup',finish);dot.removeEventListener('pointercancel',cancel);if(moved){const result=moveCursorGeometry(cursorDraft(),index,{x});if(result.ok){commitCursorDraft(result.points,result.index);cursorEditorStatus('Point moved. Other timings unchanged.')}else{renderCursorPoints();toast(result.error)}}else{state.cursorSelected=index;renderCursorPoints()}};
- const cancel=e=>{state.cursorDrag=false;dot.removeEventListener('pointermove',move);dot.removeEventListener('pointerup',finish);dot.removeEventListener('pointercancel',cancel);renderCursorPoints()};
+ const dots=new Map();
+ if(group)for(const page of state.pages.values())for(const element of page.div.querySelectorAll('.pdf-cursor-draft')){const i=Number(element.dataset.point)-1;if(ids.includes(i))dots.set(i,element)}
+ const move=e=>{if(modified)return;if(Math.abs(e.clientX-startX)>3)moved=true;if(!moved)return;
+  if(group){groupResult=moveCursorGroup(base,ids,(e.clientX-startX)/rect.width);if(groupResult.ok)for(const [i,element] of dots)element.style.left=groupResult.points[i].x*100+'%'}
+  else{const g=cursorGeometry(e,p.page);if(!g)return;x=clamp(g.x,guide.start??0,guide.end??1);dot.style.left=x*100+'%'}
+ };
+ const cleanup=()=>{state.cursorDrag=false;dot.removeEventListener('pointermove',move);dot.removeEventListener('pointerup',finish);dot.removeEventListener('pointercancel',cancel)};
+ const finish=e=>{e.stopPropagation();cursorSuppressClickUntil=Date.now()+250;cleanup();if(!placementAllowed()||cursorDraft()!==base){renderCursorPoints();return}
+  if(moved&&group&&groupResult?.ok){if(Math.abs(groupResult.delta)>1e-10){expandGuidesForGroup(groupResult.points,ids);commitCursorDraft(groupResult.points,state.cursorSelected,true);cursorEditorStatus('Moved '+ids.length+' balls together. Timing and spacing unchanged.')}else renderCursorPoints()}
+  else if(moved&&!group){const result=moveCursorGeometry(cursorDraft(),index,{x});if(result.ok){commitCursorDraft(result.points,result.index);cursorEditorStatus('Point moved. Other timings unchanged.')}else{renderCursorPoints();toast(result.error)}}
+  else selectPlacementPoint(index,event)
+ };
+ const cancel=e=>{cleanup();renderCursorPoints()};
  dot.setPointerCapture(event.pointerId);dot.addEventListener('pointermove',move);dot.addEventListener('pointerup',finish);dot.addEventListener('pointercancel',cancel);
 }
 let cursorLineClipboard=null,cursorLineMode=null,cursorLineStart=null;
 function lineCopyAllowed(){return state.role==='director'&&state.cursorEdit&&['placement','rhythm'].includes(state.cursorPhase)&&!state.savingSync&&!state.markerEdit&&!state.dirty&&cursorReady()}
 function cancelLinePick(){cursorLineMode=null;cursorLineStart=null;renderCursorPoints()}
-function beginCopyLine(){if(!lineCopyAllowed()||!cursorDraft().length)return;clearRhythmSelection();cursorLineMode='copy';cursorLineStart=null;state.cursorGuideCountPending=null;state.cursorGuideStage=null;state.cursorRepeatPick=null;renderCursorPoints()}
-function beginPasteLine(){if(!lineCopyAllowed()||!cursorLineClipboard)return;clearRhythmSelection();cursorLineMode='paste-start';cursorLineStart=null;state.cursorGuideCountPending=null;state.cursorGuideStage=null;state.cursorRepeatPick=null;renderCursorPoints()}
+function beginCopyLine(){if(!lineCopyAllowed()||!cursorDraft().length)return;clearRhythmSelection();clearPlacementSelection();cursorLineMode='copy';cursorLineStart=null;state.cursorGuideCountPending=null;state.cursorGuideStage=null;state.cursorRepeatPick=null;renderCursorPoints()}
+function beginPasteLine(){if(!lineCopyAllowed()||!cursorLineClipboard)return;clearRhythmSelection();clearPlacementSelection();cursorLineMode='paste-start';cursorLineStart=null;state.cursorGuideCountPending=null;state.cursorGuideStage=null;state.cursorRepeatPick=null;renderCursorPoints()}
 function pickCopyLine(index){
  if(cursorLineMode!=='copy'||!lineCopyAllowed())return false;
  const r=copyCursorLine(cursorDraft(),index);if(!r.ok){toast(r.error);return true}
@@ -245,8 +290,8 @@ function renderLineCopyTools(editing,canEdit,points){
 }
 function cursorDraft(){return state.cursorDraft??state.cursorPoints}
 function cursorEditorStatus(message){text('cursorSaveStatus',message)}
-function commitCursorDraft(points,selected=state.cursorSelected){
- clearRhythmSelection();
+function commitCursorDraft(points,selected=state.cursorSelected,keepPlacement=false){
+ clearRhythmSelection();if(!keepPlacement)clearPlacementSelection();
  // Deleting/inserting/reordering a beat in a generated map changes all
  // following rhythmic timing. Never silently save the old timestamps or
  // discard the saved notation. Geometry-only edits remain safe.
@@ -374,7 +419,10 @@ function renderCursorPoints(){
  $('cursorAlignment').disabled=!canEdit||!placement;$('cursorAlignment').hidden=!placement;
  $('cursorGuide').hidden=!placement;$('cursorGuide').disabled=!canEdit||!placement;
  text('cursorAlignmentStatus',placement?(state.cursorGuideStage==='start'?'Click line start':state.cursorGuideStage==='end'?'Click line end':state.cursorAlignment?'Aligned to row · P'+state.cursorAlignment.page:'Choose Set line guide, or click an existing row.'):'');
- $('cursorSpacingTools').hidden=!editing||!placement;$('cursorSpacing').disabled=!canEdit||!placement;$('cursorSpaceNext').disabled=!canEdit||!placement||!state.cursorAlignment||!points.length;
+ $('cursorSpacingTools').hidden=!editing||!placement;$('cursorSpacing').disabled=!canEdit||!placement;$('cursorSpaceNext').disabled=!canEdit||!placement||placementMultiMode||!state.cursorAlignment||!points.length;
+ const groupIds=placementIndexes(),groupAllowed=editing&&placement&&canEdit&&placementSelectionAllowed();
+ $('cursorGroupTools').hidden=!editing||!placement;$('cursorGroupMulti').disabled=!groupAllowed;$('cursorGroupMulti').classList.toggle('pressed',placementMultiMode);$('cursorGroupMulti').setAttribute('aria-pressed',String(placementMultiMode));$('cursorGroupDeselect').disabled=!groupAllowed||(!groupIds.length&&!placementMultiMode);
+ $('cursorGroupGap').disabled=!groupAllowed||groupIds.length<2;$('cursorGroupApply').disabled=!groupAllowed||groupIds.length<2;text('cursorGroupStatus',groupIds.length+' selected · drag any selected ball left/right. Spacing applies on the same line.');
  $('cursorMarkNext').hidden=placement||rhythm;$('cursorMarkNext').disabled=!canEdit||next<0;text('cursorMarkNext',next<0?'All points timed':'Mark next point (T) · #'+(next+1));
  $('cursorRecordSelected').hidden=placement||rhythm;$('cursorRecordSelected').disabled=!canEdit||!selected;
  $('cursorResetTimes').hidden=placement||rhythm;$('cursorResetTimes').disabled=!canEdit||!progress.timed;
@@ -385,8 +433,8 @@ function renderCursorPoints(){
  for(const page of state.pages.values()){page.div.querySelectorAll('.pdf-cursor-draft').forEach(e=>e.remove());page.div.querySelectorAll('.pdf-cursor-guide').forEach(e=>e.remove())}
  if(editing&&placement)for(const guide of state.cursorGuides||[]){const page=state.pages.get(guide.page);if(!page||!guide.explicit)continue;const line=node('div',null,'pdf-cursor-guide');line.style.left=guide.start*100+'%';line.style.width=(guide.end-guide.start)*100+'%';line.style.top=guide.y*100+'%';page.div.append(line)}
  if(editing)points.forEach((point,i)=>{
-  const row=node('div',null,'cursor-point-row cursor-plan-row');if(rhythm?rhythmPointSelected(i):i===state.cursorSelected)row.classList.add('selected');
-  const choose=btn('#'+(i+1)+' · P'+point.page+' · '+(point.time===null?'Pending':point.time.toFixed(2)+'s'),e=>{if(pickCopyLine(i)||cursorLineMode||rhythm&&chooseRepeatBeat(i))return;if(rhythm)selectRhythmPoint(i,e);else{state.cursorSelected=i;renderCursorPoints()}});choose.setAttribute('aria-pressed',String(rhythm?rhythmPointSelected(i):i===state.cursorSelected));choose.disabled=!canEdit;
+  const row=node('div',null,'cursor-point-row cursor-plan-row');if(rhythm?rhythmPointSelected(i):placement?placementPointSelected(i):i===state.cursorSelected)row.classList.add('selected');
+  const choose=btn('#'+(i+1)+' · P'+point.page+' · '+(point.time===null?'Pending':point.time.toFixed(2)+'s'),e=>{if(pickCopyLine(i)||cursorLineMode||rhythm&&chooseRepeatBeat(i))return;if(rhythm)selectRhythmPoint(i,e);else if(placement)selectPlacementPoint(i,e);else{state.cursorSelected=i;renderCursorPoints()}});choose.setAttribute('aria-pressed',String(rhythm?rhythmPointSelected(i):placement?placementPointSelected(i):i===state.cursorSelected));choose.disabled=!canEdit;
   const seek=btn('Seek',()=>seekTo(point.time,true));seek.disabled=point.time===null;
   const up=btn('↑',()=>movePlannedCursor(i,i-1)),down=btn('↓',()=>movePlannedCursor(i,i+1)),del=btn('×',()=>{if(!canEdit)return;const copy=points.filter((_,j)=>i!==j);commitCursorDraft(copy,Math.min(i,copy.length-1))},'danger');
   up.title='Move point earlier (moved point needs timing)';down.title='Move point later (moved point needs timing)';up.disabled=!canEdit||!placement||i===0;down.disabled=!canEdit||!placement||i===points.length-1;del.disabled=!canEdit;
@@ -397,10 +445,10 @@ function renderCursorPoints(){
    const forecast=node('span',rhythmPreview?.ok?'→ '+rhythmPreview.points[i].time.toFixed(2)+'s':'—','tiny');
    row.append(choose,value,forecast);
   }else row.append(choose,seek,up,down,del);list.append(row);
-  const page=state.pages.get(point.page);if(page){const dot=node('div',null,'pdf-cursor-draft');if(point.time===null)dot.classList.add('pending');if(rhythm?rhythmPointSelected(i):i===state.cursorSelected||(!placement&&i===next))dot.classList.add('selected');dot.dataset.point=String(i+1);dot.style.left=point.x*100+'%';dot.style.top=point.y*100+'%';dot.setAttribute('aria-hidden','true');if(rhythm&&canEdit){const icon=rhythmNotation(point.rhythmBeats??rhythmConfig().defaultBeats,!!point.rhythmRest);dot.classList.add('pdf-rhythm-notation');dot.innerHTML=icon.svg;dot.setAttribute('aria-hidden','false');dot.setAttribute('role','button');dot.setAttribute('aria-pressed',String(rhythmPointSelected(i)));dot.setAttribute('tabindex','0');dot.setAttribute('aria-label','Edit rhythm point '+(i+1)+': '+icon.label);dot.title=icon.label;if((state.cursorRhythmConfig?.repeats||[]).some(r=>i>=r.first&&i<=r.last)||state.cursorRepeatPick?.first===i||state.cursorRepeatPick?.last===i)dot.classList.add('repeat-beat');dot.onclick=e=>{e.stopPropagation();if(!pickCopyLine(i)&&!handleLinePick(e,point.page)&&!chooseRepeatBeat(i))selectRhythmPoint(i,e,dot.getBoundingClientRect())};dot.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();if(!pickCopyLine(i)&&!cursorLineMode&&!chooseRepeatBeat(i))selectRhythmPoint(i,e,dot.getBoundingClientRect())}}}else if(placement&&canEdit){dot.onpointerdown=e=>dragCursorDot(dot,e,i);dot.onclick=e=>{e.stopPropagation();if(pickCopyLine(i)||handleLinePick(e,point.page))return;if(state.cursorGuideStage)addCursorPoint(e,point.page)};dot.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();if(cursorLineMode)return;const copy=cursorDraft().filter((_,j)=>j!==i);commitCursorDraft(copy,Math.min(i,copy.length-1));cursorEditorStatus('Point removed. All other timings preserved.')}}page.div.append(dot)}
+  const page=state.pages.get(point.page);if(page){const dot=node('div',null,'pdf-cursor-draft');if(point.time===null)dot.classList.add('pending');if(rhythm?rhythmPointSelected(i):placement?placementPointSelected(i):i===state.cursorSelected||i===next)dot.classList.add('selected');dot.dataset.point=String(i+1);dot.style.left=point.x*100+'%';dot.style.top=point.y*100+'%';dot.setAttribute('aria-hidden','true');if(rhythm&&canEdit){const icon=rhythmNotation(point.rhythmBeats??rhythmConfig().defaultBeats,!!point.rhythmRest);dot.classList.add('pdf-rhythm-notation');dot.innerHTML=icon.svg;dot.setAttribute('aria-hidden','false');dot.setAttribute('role','button');dot.setAttribute('aria-pressed',String(rhythmPointSelected(i)));dot.setAttribute('tabindex','0');dot.setAttribute('aria-label','Edit rhythm point '+(i+1)+': '+icon.label);dot.title=icon.label;if((state.cursorRhythmConfig?.repeats||[]).some(r=>i>=r.first&&i<=r.last)||state.cursorRepeatPick?.first===i||state.cursorRepeatPick?.last===i)dot.classList.add('repeat-beat');dot.onclick=e=>{e.stopPropagation();if(!pickCopyLine(i)&&!handleLinePick(e,point.page)&&!chooseRepeatBeat(i))selectRhythmPoint(i,e,dot.getBoundingClientRect())};dot.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();if(!pickCopyLine(i)&&!cursorLineMode&&!chooseRepeatBeat(i))selectRhythmPoint(i,e,dot.getBoundingClientRect())}}}else if(placement&&canEdit){dot.setAttribute('aria-hidden','false');dot.setAttribute('role','button');dot.setAttribute('tabindex','0');dot.setAttribute('aria-pressed',String(placementPointSelected(i)));dot.setAttribute('aria-label','Select ball '+(i+1)+' on page '+point.page);dot.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();if(pickCopyLine(i)||cursorLineMode)return;selectPlacementPoint(i,e)}};dot.onpointerdown=e=>dragCursorDot(dot,e,i);dot.onclick=e=>{e.stopPropagation();if(pickCopyLine(i)||handleLinePick(e,point.page))return;if(state.cursorGuideStage)addCursorPoint(e,point.page)};dot.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();if(cursorLineMode)return;const copy=cursorDraft().filter((_,j)=>j!==i);commitCursorDraft(copy,Math.min(i,copy.length-1));cursorEditorStatus('Point removed. All other timings preserved.')}}page.div.append(dot)}
  });
- const details=$('cursorSelectedFields');details.hidden=!editing||!selected||(rhythm&&selectedRhythmIndexes().length>1);details.replaceChildren();
- if(editing&&selected&&(!rhythm||selectedRhythmIndexes().length<=1)){
+ const details=$('cursorSelectedFields');details.hidden=!editing||!selected||(rhythm&&selectedRhythmIndexes().length>1)||(placement&&groupIds.length>1);details.replaceChildren();
+ if(editing&&selected&&(!rhythm||selectedRhythmIndexes().length<=1)&&(!placement||groupIds.length<=1)){
   const index=state.cursorSelected;
   const adjust=(k,v)=>{if(!canEdit||!Number.isFinite(v))return;const result=moveCursorGeometry(cursorDraft(),index,{[k]:v});if(result.ok)commitCursorDraft(result.points,result.index);else toast(result.error)};
   if(rhythm){
@@ -417,7 +465,7 @@ function renderCursorPoints(){
 function setCursorPass(pass){
  if(state.role!=='director'||!state.cursorEdit||state.savingSync||!cursorReady()||(pass!=='placement'&&!cursorDraft().length))return;
  if(pass!=='rhythm'&&state.cursorRhythmConfig?.repeats?.length){toast('Remove repeat sections before changing point order or recording manual timing.');return}
- clearRhythmSelection();state.cursorRepeatPick=null;state.cursorGuideCountPending=null;cursorLineMode=null;cursorLineStart=null;state.cursorPhase=pass;
+ clearRhythmSelection();clearPlacementSelection();state.cursorRepeatPick=null;state.cursorGuideCountPending=null;cursorLineMode=null;cursorLineStart=null;state.cursorPhase=pass;
  if(pass==='placement'){audioEl.pause();cancelCount();cancelJump();state.auto=false;state.cursorAlignment=null;state.cursorGuideStage=null;state.cursorGuideStart=null;if(!state.cursorGuides?.length)state.cursorGuides=inferCursorGuides(cursorDraft());}
  else if(pass==='rhythm'){audioEl.pause();cancelCount();cancelJump();state.auto=false;if(state.cursorSelected<0)state.cursorSelected=0;rhythmConfig();}
  else {if(state.loop){state.loop=false;updateLoopUI();toast('A–B loop disabled for Rhythm Guide timing.')}state.auto=true;const next=pendingCursorIndex(cursorDraft());if(next>=0)state.cursorSelected=next;syncToTime(true);}
@@ -432,7 +480,7 @@ function toggleCursorEdit(){
   if(state.cursorDraft===null){const restored=restoreRhythmPlan(state.cfg?.cursorRhythm,state.cursorPoints);state.cursorDraft=restored?.draft??createCursorDraft(state.cursorPoints);state.cursorRhythmConfig=restored?.cfg??null;state.cursorRhythmNeedsGenerate=false;state.cursorTimedDraft=state.cursorDraft.filter(p=>Number.isFinite(p.time))}
   state.cursorAutoBefore=state.auto;state.cursorEdit=true;setCursorPass(state.cursorRhythmConfig&&state.cursorDraft.length?'rhythm':'placement');
  }else{
-  state.cursorEdit=false;clearRhythmSelection();state.cursorGuideCountPending=null;cursorLineMode=null;cursorLineStart=null;if(state.cursorAutoBefore!==null)state.auto=state.cursorAutoBefore;state.cursorAutoBefore=null;renderCursorPoints();updateControls();
+  state.cursorEdit=false;clearRhythmSelection();clearPlacementSelection();state.cursorGuideCountPending=null;cursorLineMode=null;cursorLineStart=null;if(state.cursorAutoBefore!==null)state.auto=state.cursorAutoBefore;state.cursorAutoBefore=null;renderCursorPoints();updateControls();
   cursorEditorStatus(state.cursorDirty?'Unsaved Rhythm Guide draft. Reopen editor to continue; all points must be timed before saving.':'Rhythm Guide mapping ready.');
  }
 }
@@ -449,7 +497,7 @@ function fillGuideCount(){
  commitCursorDraft(result.points,result.index);cursorEditorStatus('Placed '+count+' evenly spaced beats. Set rhythm notation and generate timings, or record manually.');
 }
 function addCursorPoint(event,page){
- if(!placementAllowed()||Date.now()<cursorSuppressClickUntil)return;
+ if(!placementAllowed()||Date.now()<cursorSuppressClickUntil||placementMultiMode)return;
  const g=cursorGeometry(event,page);if(!g)return;
  if(state.cursorGuideStage==='start'){state.cursorGuideStart=g;state.cursorGuideStage='end';renderCursorPoints();return}
  if(state.cursorGuideStage==='end'){
@@ -478,7 +526,7 @@ function addCursorPoint(event,page){
  cursorEditorStatus('Planned point #'+(planned.index+1)+' · timestamp pending. Other timings unchanged.');
 }
 function addSpacedCursorPoint(){
- if(state.role!=='director'||!state.cursorEdit||state.cursorPhase!=='placement'||state.savingSync||cursorLineMode||!cursorReady())return;
+ if(state.role!=='director'||!state.cursorEdit||state.cursorPhase!=='placement'||state.savingSync||cursorLineMode||placementMultiMode||!cursorReady())return;
  const result=planSpacedCursorPoint(cursorDraft(),state.cursorAlignment,Number($('cursorSpacing').value));
  if(!result.ok){cursorEditorStatus(result.error);toast(result.error);return}
  state.cursorAlignment=result.alignment;commitCursorDraft(result.points,result.index);
@@ -523,7 +571,7 @@ async function saveCursorPoints(){
    if(plan&&JSON.stringify(saved.entries?.[id]?.cursorRhythm)!==JSON.stringify(plan))throw Error('Rhythm notation was not confirmed by the library service.');
    state.pro=saved;state.cfg={...state.cfg,...saved.entries[id],cursorRhythm:saved.entries[id].cursorRhythm??null};
   }
-  clearRhythmSelection();cursorLineMode=null;cursorLineStart=null;state.cursorGuideCountPending=null;state.cursorDirty=false;state.cursorShiftPending=false;state.cursorEdit=false;state.cursorPoints=points;state.cursorDraft=null;state.cursorTimedDraft=[];state.cursorAlignment=null;state.cursorGuides=[];state.cursorGuideStage=null;state.cursorGuideStart=null;state.cursorRhythmConfig=null;state.cursorRhythmNeedsGenerate=false;state.cursorRepeatPick=null;state.cursorSelected=-1;if(state.cursorAutoBefore!==null)state.auto=state.cursorAutoBefore;state.cursorAutoBefore=null;let reused=0,failed=[];
+  clearRhythmSelection();clearPlacementSelection();cursorLineMode=null;cursorLineStart=null;state.cursorGuideCountPending=null;state.cursorDirty=false;state.cursorShiftPending=false;state.cursorEdit=false;state.cursorPoints=points;state.cursorDraft=null;state.cursorTimedDraft=[];state.cursorAlignment=null;state.cursorGuides=[];state.cursorGuideStage=null;state.cursorGuideStart=null;state.cursorRhythmConfig=null;state.cursorRhythmNeedsGenerate=false;state.cursorRepeatPick=null;state.cursorSelected=-1;if(state.cursorAutoBefore!==null)state.auto=state.cursorAutoBefore;state.cursorAutoBefore=null;let reused=0,failed=[];
   for(const target of selected){
    const cfg=target.cfg,expected=target.expected,shift=shiftCursorPoints(points,target.offset,cfg.endTime>0?cfg.endTime:Infinity);
    if(!shift.ok){failed.push(target.track.name+' (points outside saved timing range)');continue}
@@ -774,6 +822,7 @@ function openEmptyPlayer(){
 }
 function nav(which,loadManagement=true){if(which==='player')return openEmptyPlayer();if(state.savingSync){toast('Wait for sync saving to finish.');return}if(!confirmLeave())return false;if(['accounts','students','assignments'].includes(which)&&!management.allowed(which))return false;const returning=state.view==='player'&&which==='library';const master=returning&&state.role==='director'&&!state.local&&state.syncedMasterId===state.track?.id?state.catalogue.byId.get(state.syncedMasterId):null;showView(which);if(returning)renderLibrary();if(master){bulkSync.reviewAfterSave(master,matchingVersions(master,state.catalogue))}if(loadManagement&&['accounts','students','assignments'].includes(which))management.open(which);return true}
 $('navHome').onclick=()=>nav('home');$('navLibrary').onclick=()=>nav('library');$('navPlayer').onclick=()=>nav('player');$('connectDrive').onclick=()=>connectDrive();$('homeConnect').onclick=()=>state.authSession&&authClient.session?nav('library'):connectDrive();$('teacherGoogle').onclick=()=>{};$('navAccounts').onclick=()=>nav('accounts');$('navStudents').onclick=()=>nav('students');$('navAssignments').onclick=()=>nav('assignments');$('disconnect').onclick=()=>{if(state.savingSync){toast('Wait for saving to finish.');return}if(confirmLeave())disconnect()};$('localButton').onclick=localDialog;$('libLocal').onclick=localDialog;$('refreshLibrary').onclick=()=>{if(state.token||state.authSession)loadCatalogue().catch(e=>toast(e.message));else connectDrive()};$('search').oninput=songLibrary.scheduleSearch;$('instrument').onchange=renderLibrary;$('backToLibrary').onclick=()=>nav('library');
+$('cursorGroupMulti').onclick=togglePlacementMulti;$('cursorGroupDeselect').onclick=deselectPlacement;$('cursorGroupApply').onclick=applyGroupSpacing;$('cursorGroupGap').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();applyGroupSpacing()}};
 $('cursorRhythmMulti').onclick=()=>rhythmMultiMode?resetRhythmMulti():toggleRhythmMulti();$('cursorRhythmChoose').onclick=applySelectedRhythm;$('cursorRhythmDeselect').onclick=resetRhythmMulti;
 $('cursorCopyLine').onclick=beginCopyLine;$('cursorPasteLine').onclick=beginPasteLine;$('cursorCancelLine').onclick=cancelLinePick;$('cursorGuideFill').onclick=fillGuideCount;$('cursorGuideSkip').onclick=cancelGuideCount;$('cursorGuideCount').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();fillGuideCount()}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancelGuideCount()}};
 $('playBtn').onclick=togglePlay;$('stop').onclick=stopPlayback;$('rewind').onclick=()=>seekTo(position()-5,true);$('forward').onclick=()=>seekTo(position()+5,true);$('seek').onpointerdown=beginScrub;$('seek').oninput=handleSeekInput;$('seek').onchange=finishScrub;$('seek').onblur=finishScrub;window.addEventListener('pointerup',finishScrub);window.addEventListener('pointercancel',finishScrub);window.addEventListener('blur',finishScrub);$('speed').onchange=setRate;$('autoBtn').onclick=()=>{state.auto=!state.auto;if(!state.auto)cancelJump();if(state.auto&&state.markerEdit)state.markerEdit=false;updateControls();renderMarkers();if(state.auto)syncToTime(true)};$('loopBtn').onclick=toggleLoop;$('rangeA').oninput=e=>setA(Number(e.target.value));$('rangeB').oninput=e=>setB(Number(e.target.value));$('setA').onclick=()=>setA(position());$('setB').onclick=()=>setB(position());$('jumpA').onclick=()=>seekTo(state.a,true);$('countBtn').onclick=()=>{state.countIn=!state.countIn;updateControls();if(state.countIn)toast('Count-in: 4 beats. Set the BPM next to the button.')};$('zoomOut').onclick=()=>setZoom(state.zoom-5);$('zoomIn').onclick=()=>setZoom(state.zoom+5);$('zoomRange').oninput=e=>setZoom(Number(e.target.value));$('fitWidth').onclick=()=>setZoom(100);$('fitPage').onclick=fitPage;$('fullBtn').onclick=()=>togglePlayerFullscreen();$('exitPlayerBtn').onclick=exitPlayer;$('fullSyncToggle').onclick=()=>setFullSyncDrawer(!state.fullSyncOpen);$('closeFullSync').onclick=()=>setFullSyncDrawer(false);$('scoreThemeBtn').onclick=toggleScoreTheme;$('scoreCursorBtn').onclick=toggleScoreCursor;$('drawToggle').onclick=()=>setDrawMode(!state.drawMode);$('inkRed').onclick=()=>selectInkTool('red');$('inkBlack').onclick=()=>selectInkTool('black');$('inkWhite').onclick=()=>selectInkTool('white');$('inkEraser').onclick=()=>selectInkTool('eraser');$('inkSize').onchange=e=>{state.inkSize=clamp(Number(e.target.value)||0,0,INK_WIDTHS.length-1);refreshInkTools()};$('inkUndo').onclick=undoInk;$('inkClear').onclick=clearInk;$('inkDone').onclick=()=>setDrawMode(false);$('prevPage').onclick=()=>manualPage(-1);$('nextPage').onclick=()=>manualPage(1);$('cursorEdit').onclick=toggleCursorEdit;$('cursorPlacement').onclick=()=>setCursorPass('placement');$('cursorTiming').onclick=()=>setCursorPass('timing');$('cursorRhythm').onclick=()=>setCursorPass('rhythm');$('cursorRhythmBpm').onchange=e=>updateRhythmConfig('bpm',e.target.value===''?NaN:Number(e.target.value));$('cursorRhythmStart').onchange=e=>updateRhythmConfig('start',e.target.value===''?NaN:Number(e.target.value));$('cursorRhythmDefault').onchange=e=>updateRhythmConfig('defaultBeats',Number(e.target.value));$('cursorRhythmPlayhead').onclick=()=>updateRhythmConfig('start',position());$('cursorRhythmGenerate').onclick=generateRhythmTiming;$('cursorRepeatStart').onclick=beginRepeatPick;$('cursorRepeatApply').onclick=applyRepeatSection;$('cursorRepeatCancel').onclick=()=>{state.cursorRepeatPick=null;renderCursorPoints()};$('cursorRhythmReset').onclick=()=>{if(rhythmAllowed()&&confirm('Reset all rhythmic durations and tempo changes to the default? Recorded timestamps stay until you Generate timings.')){state.cursorDraft=cursorDraft().map(p=>({...p,rhythmBeats:null,rhythmRest:false,rhythmTempo:null}));state.cursorRhythmNeedsGenerate=true;renderCursorPoints()}};$('cursorGuide').onclick=startCursorGuide;$('cursorAlignment').onclick=()=>{if(state.cursorEdit&&state.cursorPhase==='placement'&&!state.savingSync){state.cursorAlignment=null;state.cursorGuideStage=null;state.cursorGuideStart=null;renderCursorPoints()}};$('cursorSpaceNext').onclick=addSpacedCursorPoint;$('cursorSpacing').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('cursorSpacing').blur()}});$('cursorMarkNext').onclick=markNextCursor;$('cursorRecordSelected').onclick=()=>recordPlannedCursor(state.cursorSelected);$('cursorResetTimes').onclick=()=>{if(state.role==='director'&&state.cursorEdit&&state.cursorPhase==='timing'&&!state.savingSync&&confirm('Clear every Rhythm Guide timestamp and record again? The planned positions and saved scroll sync lines stay unchanged.')){commitCursorDraft(cursorDraft().map(p=>({...p,time:null})),0);cursorEditorStatus('All draft timestamps cleared. Start recording at point #1.')}};$('cursorSave').onclick=saveCursorPoints;$('cursorClear').onclick=clearCursorPoints;$('markerMode').onclick=toggleMarkerMode;$('addMarker').onclick=markAtPlayhead;$('clearMarkers').onclick=()=>{if(!state.cursorEdit&&!state.cursorDirty&&state.role==='director'&&confirm('Clear the current Pro marker list? This does not alter the old Trainer.')){state.markers=[];state.dirty=true;renderMarkers()}};$('saveMarkers').onclick=saveSync;

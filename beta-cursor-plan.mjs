@@ -110,3 +110,47 @@ export function pasteCursorLine(points,clipboard,start,end,repeats=[]){
  const shifted=repeats.map(r=>index<=r.first?{...r,first:r.first+added.length,last:r.last+added.length}:{...r});
  return {ok:true,points:[...points.slice(0,index),...added,...points.slice(index)],index,guide:{...guide,explicit:true},repeats:shifted,count:added.length};
 }
+
+// Group geometry edits preserve the array order, timestamps, notation, page and
+// staff-line alignment. A group may translate horizontally across multiple
+// rows; it cannot cross an unselected beat or leave a page.
+const GROUP_GAP=.0001;
+function groupIndexes(points,indexes){
+ return [...new Set(indexes)].filter(i=>Number.isInteger(i)&&points[i]).sort((a,b)=>a-b);
+}
+function groupRows(points,indexes){
+ const selected=new Set(indexes),rows=new Map();
+ points.forEach((p,i)=>{const key=p.page+':'+p.y.toFixed(8);if(!rows.has(key))rows.set(key,[]);rows.get(key).push({i,p})});
+ return [...rows.values()].filter(row=>row.some(({i})=>selected.has(i))).map(row=>row.sort((a,b)=>a.p.x-b.p.x||a.i-b.i));
+}
+export function moveCursorGroup(points,indexes,delta){
+ const ids=groupIndexes(points,indexes),selected=new Set(ids);
+ if(ids.length<2||!num(delta))return {ok:false,error:'Select at least two balls to move.'};
+ let lo=-Infinity,hi=Infinity;
+ for(const i of ids){lo=Math.max(lo,-points[i].x);hi=Math.min(hi,1-points[i].x)}
+ for(const row of groupRows(points,ids))for(let i=1;i<row.length;i++){
+  const a=row[i-1],b=row[i],gap=b.p.x-a.p.x;
+  if(selected.has(a.i)===selected.has(b.i))continue;
+  if(selected.has(a.i))hi=Math.min(hi,Math.max(0,gap-GROUP_GAP));else lo=Math.max(lo,Math.min(0,GROUP_GAP-gap));
+ }
+ const applied=Math.min(hi,Math.max(lo,delta));
+ return {ok:true,delta:applied,points:points.map((p,i)=>selected.has(i)?{...p,x:Number((p.x+applied).toFixed(12))}:p)};
+}
+export function spaceCursorGroup(points,indexes,percent){
+ const ids=groupIndexes(points,indexes);
+ if(ids.length<2)return {ok:false,error:'Select at least two balls.'};
+ if(!num(percent)||percent<.1||percent>100)return {ok:false,error:'Enter spacing from 0.1% to 100% of the PDF width.'};
+ const first=points[ids[0]];
+ if(ids.some(i=>!sameRow(points[i],first)))return {ok:false,error:'Select balls on the same line to adjust their spacing.'};
+ const sorted=ids.sort((a,b)=>points[a].x-points[b].x),left=points[sorted[0]].x;
+ const positions=new Map(sorted.map((id,i)=>[id,Number((left+i*percent/100).toFixed(12))]));
+ if(positions.get(sorted.at(-1))>1)return {ok:false,error:'The selected balls would extend beyond the page.'};
+ const row=groupRows(points,ids)[0];
+ for(let i=1;i<row.length;i++){
+  const a=row[i-1],b=row[i];
+  if(!positions.has(a.i)&&!positions.has(b.i))continue;
+  if((positions.get(b.i)??b.p.x)-(positions.get(a.i)??a.p.x)<GROUP_GAP-1e-10)
+   return {ok:false,error:'This spacing would overlap or cross another ball. Choose smaller spacing or select more of the line.'};
+ }
+ return {ok:true,points:points.map((p,i)=>positions.has(i)?{...p,x:positions.get(i)}:p)};
+}
