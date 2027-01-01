@@ -10,16 +10,17 @@ export function cursorPoseAt(points,time,rate=1,animated=true){
  const resting={page:point.page,x:point.x,y:point.y,lift:0};
  if(!animated||!next)return resting;
  const gap=next.time-point.time,r=safeRate(rate),dx=next.x-point.x,dy=next.y-point.y;
- // Do not draw a flight across a page break or staff-row return: move to
- // the next row exactly on its saved beat, rather than crossing unrelated music.
- if(gap<=0||point.page!==next.page||Math.abs(dy)>.065||dx<-.055)return resting;
+ // Same-page returns use a continuous arc too (including copied rows
+ // and repeats). A cross-page jump retains the previous page until landing.
+ if(gap<=0||point.page!==next.page)return resting;
+ const rowReturn=Math.abs(dy)>.035||dx<-.055;
  const span=Math.min(gap,.46*r),start=next.time-span;
  if(time<=start)return resting;
  const t=clamp01((time-start)/span);
  // A smooth continuous travel phase with zero velocity at either endpoint.
  const ease=.5-.5*Math.cos(Math.PI*t);
  // Smaller hops at fast subdivisions avoid flickering/high vertical velocity.
- const height=Math.min(36,Math.max(7,(18+Math.abs(dx)*90)*Math.min(1,span/r/.24)));
+ const height=Math.min(rowReturn?56:36,Math.max(7,((rowReturn?32:18)+Math.abs(dx)*90)*Math.min(1,span/r/.24)));
  const lift=height*4*t*(1-t);
  return {page:point.page,x:point.x+dx*ease,y:point.y+dy*ease,lift};
 }
@@ -31,7 +32,7 @@ export function cursorTrailAt(points,time,rate=1,floor=-Infinity){
  for(let i=1;i<=4;i++){
   const sampleTime=time-i*.032*r;if(sampleTime<floor)break;
   const p=cursorPoseAt(points,sampleTime,rate,true);
-  if(!p||p.page!==current.page||Math.abs(p.y-current.y)>.06||p.x>current.x+.055)break;
+  if(!p||p.page!==current.page)break;
   if(Math.abs(p.x-current.x)<.0001&&Math.abs(p.y-current.y)<.0001&&Math.abs(p.lift-current.lift)<.2)continue;
   if(result.some(q=>Math.abs(p.x-q.x)<.0001&&Math.abs(p.y-q.y)<.0001&&Math.abs(p.lift-q.lift)<.2))continue;
   result.push({...p,opacity:[.40,.25,.13,.055][i-1],scale:[.82,.68,.55,.43][i-1]});
