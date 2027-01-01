@@ -1,5 +1,6 @@
+import {shiftRhythmPlan} from './beta-cursor-rhythm.mjs?v=20270101-28';
 import {shiftCursorPoints,normaliseCursorPoints,cursorReuseOffset} from './beta-cursor.mjs?v=20261231-23';
-import {songIdentity,audioFeatures,estimateOffset,shiftMapping} from './beta-sync-reuse.mjs?v=20261231-18';
+import {songIdentity,audioFeatures,estimateOffset,shiftMapping} from './beta-sync-reuse.mjs?v=20270101-28';
 import {normaliseMarkers,buildCatalogue} from './beta-core.mjs?v=20261229-1';
 const folderKey=f=>String(f?.folder||'').normalize('NFKC').trim().toLowerCase().replace(/\s*\/\s*/g,'/');
 export function sameSong(a,b){
@@ -39,7 +40,7 @@ export function proposeMapping(source,target,cfg,offset,knownDuration,confidence
  if(adjusted.dropped)throw Error(adjusted.dropped+' marker(s) would fall outside the target audio. Review the delay.');
  if(adjusted.endTime<adjusted.startTime)throw Error('Shifted time range is invalid.');
  const cursor=cfg.cursorPoints?shiftCursorPoints(cfg.cursorPoints,offset,duration):null;if(cursor&&!cursor.ok)throw Error('Cursor point(s) would fall outside target audio. Review the delay.');
- return {pdfId:cfg.pdfId,markers:adjusted.markers,...(cursor?{cursorPoints:cursor.points}:{}),startPage:adjusted.startPage,endPage:adjusted.endPage,startTime:adjusted.startTime,endTime:adjusted.endTime,updatedAt:new Date().toISOString(),derivedFrom:{sourceTrackId:source.id,sourceName:source.name,offsetSeconds:offset,method:confidence!==null?'audio-onset-alignment':'manual-offset',confidence}};
+ return {pdfId:cfg.pdfId,markers:adjusted.markers,...(cursor?{cursorPoints:cursor.points,cursorRhythm:shiftRhythmPlan(cfg.cursorRhythm,cursor.points,offset)}:{}),startPage:adjusted.startPage,endPage:adjusted.endPage,startTime:adjusted.startTime,endTime:adjusted.endTime,updatedAt:new Date().toISOString(),derivedFrom:{sourceTrackId:source.id,sourceName:source.name,offsetSeconds:offset,method:confidence!==null?'audio-onset-alignment':'manual-offset',confidence}};
 }
 // Cursor-only copies must never overwrite a target's scroll-sync mapping.
 export function proposeCursorCopy(sourceCfg,targetCfg,offset,knownDuration){
@@ -50,7 +51,7 @@ export function proposeCursorCopy(sourceCfg,targetCfg,offset,knownDuration){
  const end=Number(knownDuration)>0?Number(knownDuration):Number(targetCfg.endTime)>0?Number(targetCfg.endTime):Infinity;
  const result=shiftCursorPoints(original,offset,end);
  if(!result.ok)throw Error('Cursor point(s) would fall outside target audio. Review the delay.');
- return {...targetCfg,cursorPoints:result.points};
+ return {...targetCfg,cursorPoints:result.points,cursorRhythm:shiftRhythmPlan(sourceCfg.cursorRhythm,result.points,offset)};
 }
 export async function decodeFeatures(blob,signal){
  if(signal?.aborted)throw Error('Cancelled');

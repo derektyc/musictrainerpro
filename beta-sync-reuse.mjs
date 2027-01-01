@@ -1,3 +1,4 @@
+import {shiftRhythmPlan} from './beta-cursor-rhythm.mjs?v=20270101-28';
 import {shiftCursorPoints} from './beta-cursor.mjs?v=20261231-18';
 import {normaliseMarkers,clamp} from './beta-core.mjs?v=20261229-1';
 const VARIANT=/(?:full(?:\s+(?:track|version|mix|song))?(?:\s+(?:with|without|no)\s+vocals?)?|backing(?:\s+(?:track|version|mix))?|(?:(?:drums?|guitar|bass|keys?|piano|vocals?)\s+)?bt(?:\s+(?:(?:no|with)\s+click|click))?|minus\s*one|instrumental|karaoke|play\s*along|accompaniment|no\s+(?:drums?|guitar|bass|vocals?|piano|keys?))/i;
@@ -125,7 +126,7 @@ export function createSyncReuse(ctx){
    if(shifted.dropped&&!confirm(shifted.dropped+' source marker(s) fall outside the target audio and will be omitted. Continue?'))return false;
    const cursor=selected.cfg.cursorPoints?.length?shiftCursorPoints(selected.cfg.cursorPoints,offset,getDuration()):null;
    if(cursor&&!cursor.ok){status('Cursor point(s) would fall outside target audio. Review the offset.');return false}
-   let {dropped,...cfg}=shifted;state.cfg={...state.cfg,...cfg,...(cursor?{cursorPoints:cursor.points}:{})};state.markers=cfg.markers;if(cursor)state.cursorPoints=cursor.points;state.dirty=true;
+   let {dropped,...cfg}=shifted;state.cfg={...state.cfg,...cfg,...(cursor?{cursorPoints:cursor.points,cursorRhythm:shiftRhythmPlan(selected.cfg.cursorRhythm,cursor.points,offset)}:{})};state.markers=cfg.markers;if(cursor)state.cursorPoints=cursor.points;state.dirty=true;
    state.reuseProvenance={sourceTrackId:selected.track.id,sourceName:selected.track.name,offsetSeconds:offset,method:estimate?.ok&&Math.abs(estimate.offset-offset)<.025?'audio-onset-alignment':'manual-offset',confidence:estimate?.ok?Number(estimate.confidence.toFixed(3)):null};
    renderMarkers();if(state.auto&&!state.markerEdit)syncToTime(true);
    status('Applied '+state.markers.length+' markers from '+selected.track.name+' at '+(offset>=0?'+':'')+offset.toFixed(2)+'s. Review playback; Save sync to keep this target mapping.');
