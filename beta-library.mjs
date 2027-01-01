@@ -16,11 +16,11 @@ export function libraryModel(catalogue,workspace){
  const path=k=>{if(!pathCache.has(k))pathCache.set(k,['Library',...chain(k).map(f=>f.name)].join(' / '));return pathCache.get(k)};
  const ancestors=k=>{if(!ancestorCache.has(k))ancestorCache.set(k,new Set(chain(k).map(f=>f.key)));return ancestorCache.get(k)};
  const within=(k,scope)=>scope===null||k===scope||ancestors(k).has(scope);
- const haystack=f=>[f.name,path(f.parent),f.instrument,f.trackType].join(' ').toLowerCase();
- const folderIndex=folders.map(f=>({f,hay:haystack(f)})),fileIndex=files.map(f=>({f,hay:haystack(f)}));
+ // Search matches file names only. Parent paths remain for scope and display.
+ const fileIndex=files.map(f=>({f,hay:String(f.name||'').toLowerCase()}));
  function visible(scope,q='',instrument=''){
   q=q.trim().toLowerCase();
-  return {folders:folderIndex.filter(({f,hay})=>(q?f.key!==scope&&within(f.parent,scope):f.parent===scope)&&(!q||hay.includes(q))).map(({f})=>f),files:fileIndex.filter(({f,hay})=>(q?within(f.parent,scope):f.parent===scope)&&(!instrument||f.instrument===instrument)&&(!q||hay.includes(q))).map(({f})=>f)};
+  return {folders:q?[]:folders.filter(f=>f.parent===scope),files:fileIndex.filter(({f,hay})=>(q?within(f.parent,scope):f.parent===scope)&&(!instrument||f.instrument===instrument)&&(!q||hay.includes(q))).map(({f})=>f)};
  }
  return {folders,map,files,chain,within,path,visible};
 }
@@ -114,7 +114,7 @@ export function createSongLibrary(ctx){
  function render(fromSearch=false){
  clearTimeout(searchTimer);searchTimer=0;searchPending=false;cancelRender();if(!fromSearch)cacheChecks.clear();const epoch=renderEpoch;let m=model();if(lastAccount!==state.account){lastAccount=state.account;scope=null;selection.clear();pdfDefaults.clear();cacheChecks.clear()}if(scope!=null&&!m.map.has(scope))scope=null;
  let current=$('instrument').value,insts=[...new Set(state.catalogue.audio.map(f=>f.instrument).filter(Boolean))].sort(),signature=JSON.stringify(insts);if($('instrument').dataset.signature!==signature){$('instrument').replaceChildren(new Option('All instruments',''),...insts.map(x=>new Option(x,x)));$('instrument').dataset.signature=signature;$('instrument').value=insts.includes(current)?current:'';}
- $('audioBadge').textContent=state.catalogue.audio.length+' audio';$('pdfBadge').textContent=state.catalogue.pdfs.length+' PDFs';$('libraryManage').hidden=!canManage();$('libraryBulk').hidden=!canManage();$('libraryDrop').hidden=!canManage();$('search').placeholder='Search '+m.path(scope)+' and subfolders…';
+ $('audioBadge').textContent=state.catalogue.audio.length+' audio';$('pdfBadge').textContent=state.catalogue.pdfs.length+' PDFs';$('libraryManage').hidden=!canManage();$('libraryBulk').hidden=!canManage();$('libraryDrop').hidden=!canManage();$('search').placeholder='Search file titles in '+m.path(scope)+' and subfolders…';
  for(let b of $('libraryManage').querySelectorAll('button,input'))b.disabled=busy;
  let bc=$('libraryBreadcrumb');bc.replaceChildren(button('Library',()=>navigate(null),'linkbtn'));for(let f of m.chain(scope)){bc.append(el('span','›','muted'),button(f.name,()=>navigate(f.key),'linkbtn'))}
  const q=$('search').value,{folders,files}=m.visible(scope,q,$('instrument').value),rows=$('audioRows');rows.replaceChildren();visible=[...folders.map(f=>({type:'folder',key:f.key})),...files.map(f=>({type:'file',key:f.id}))];rows.setAttribute('aria-busy','true');refreshBar();
@@ -133,7 +133,7 @@ export function createSongLibrary(ctx){
  div.querySelector('.library-row-detail').append(badges);select.addEventListener('change',update);update();
  }checkCache(f,meta);return div;
  }
- if(!visible.length){rows.append(el('div',state.account?(q?'No matching files or folders in this scope.':'This folder is empty.'):'Sign in to load your library.','empty'));rows.setAttribute('aria-busy','false');return}
+ if(!visible.length){rows.append(el('div',state.account?(q?'No matching file titles in this scope.':'This folder is empty.'):'Sign in to load your library.','empty'));rows.setAttribute('aria-busy','false');return}
  // Build rows in small, time-bounded batches. Typing cancels the previous query's
  // queued work immediately; no stale results can arrive after a new render.
  let i=0,total=visible.length;const status=el('p','Loading '+total+' results…','tiny library-render-status');status.setAttribute('role','status');rows.append(status);
