@@ -120,3 +120,22 @@ const paletteGrid=$('rhythmPalette').children.find(x=>x.cls==='rhythm-palette-gr
 const quarter=paletteGrid.children.find(x=>x.attrs['aria-label']==='Quarter (1) note');quarter.onclick();
 assert.equal(state.cursorDraft[0].rhythmBeats,1);assert($('cursorSave').disabled);vmctx.generateRhythmTiming();assert.equal(state.cursorDraft[1].time,2.666667);assert(!$('cursorSave').disabled);
 console.log('PASS: click on score glyph opens palette, selects duration and requires regenerated timing; saved 90 BPM/mixed notation restores.');
+
+// Copy a complete line into a differently sized row on another page.
+// Copy notes/rests, not time or tempo changes, and leave original geometry intact.
+const copySource=[{time:1,page:1,x:.2,y:.4,rhythmBeats:1,rhythmRest:false},{time:1.5,page:1,x:.35,y:.4,rhythmBeats:.5,rhythmRest:true,rhythmTempo:90},{time:2,page:1,x:.8,y:.4,rhythmBeats:2},{time:3,page:2,x:.1,y:.9}];
+const line=plan.copyCursorLine(copySource,1);assert(line.ok);assert.equal(line.beats.length,3);assert(Math.abs(line.beats[1].fraction-.25)<1e-8);
+const insertedLine=plan.pasteCursorLine(copySource,line,{page:2,x:.1,y:.3},{page:2,x:.5,y:.3},[{first:0,last:2,plays:2}]);assert(insertedLine.ok);
+assert.deepEqual(insertedLine.points.slice(3,6).map(({x,y,page,time,rhythmBeats,rhythmRest,rhythmTempo})=>[x,y,page,time,rhythmBeats,rhythmRest,rhythmTempo]),[[.1,.3,2,null,1,false,null],[.2,.3,2,null,.5,true,null],[.5,.3,2,null,2,false,null]]);
+assert.deepEqual(insertedLine.points.slice(0,3),copySource.slice(0,3));assert.deepEqual(insertedLine.points.at(-1),copySource.at(-1));assert.deepEqual(insertedLine.repeats,[{first:0,last:2,plays:2}]);assert(!plan.pasteCursorLine(copySource,line,{page:1,x:.1,y:.4},{page:1,x:.9,y:.4}).ok);assert(!plan.pasteCursorLine(copySource,line,{page:1,x:.1,y:.7},{page:2,x:.9,y:.7}).ok);assert(!plan.pasteCursorLine(copySource,line,{page:1,x:.1,y:.7},{page:1,x:.9,y:.7},[{first:0,last:3,plays:2}]).ok);
+assert.deepEqual(plan.pasteCursorLine(copySource,line,{page:1,x:.1,y:.1},{page:1,x:.9,y:.1},[{first:0,last:2,plays:2}]).repeats,[{first:3,last:5,plays:2}]);
+const one=plan.copyCursorLine([copySource[0]],0);assert.equal(plan.pasteCursorLine([],one,{page:2,x:.8,y:.5},{page:2,x:.2,y:.5}).points[0].x,.2);
+// Actual editor handlers: mode selection, copy by clicking source point,
+// repeat-safe paste via new line anchors and generate, then existing map stays unchanged.
+Object.assign(state,{role:'director',cursorEdit:true,cursorPhase:'rhythm',cursorDraft:structuredClone(copySource),cursorRhythmConfig:{bpm:100,start:1,defaultBeats:1},cursorRhythmNeedsGenerate:false,cursorDirty:false,cursorSelected:0,markers,markerEdit:false,dirty:false,savingSync:false,cursorGuides:[]});
+vmctx.beginCopyLine();assert(vmctx.pickCopyLine(1));assert($('cursorLineStatus').textContent.includes('3 beats copied'));
+vmctx.beginPasteLine();assert(vmctx.handleLinePick({clientX:100,clientY:300},2));assert(vmctx.handleLinePick({clientX:500,clientY:300},2));
+assert.equal(state.cursorDraft.length,7);assert(state.cursorRhythmNeedsGenerate);assert($('cursorSave').disabled);assert.equal(state.cursorDraft[4].rhythmRest,true);
+vmctx.generateRhythmTiming();assert(!state.cursorRhythmNeedsGenerate);assert(!$('cursorSave').disabled);assert.deepEqual(state.markers,markers);
+assert(vmctx.lineCopyAllowed());state.role='student';assert(!vmctx.lineCopyAllowed());state.role='director';
+console.log('PASS: line copy/paste across pages, scaled uneven spacing, duration/rest only, repeat range guards, real editor controls, generation, director restriction.');
