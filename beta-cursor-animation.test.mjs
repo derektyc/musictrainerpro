@@ -14,7 +14,8 @@ assert(cursorPoseAt(points,2.04).lift>=7,'fast notes use a shallow smooth hop');
 assert.deepEqual(cursorPoseAt(points,2.08),resting(points[2]));
 assert.deepEqual(cursorPoseAt(points,2.9),resting(points[2]),'page break does not fly across score');
 assert.deepEqual(cursorPoseAt(points,3),resting(points[3]));
-assert.deepEqual(cursorPoseAt(points,3.9),resting(points[3]),'row change holds until beat');
+assert(cursorPoseAt(points,3.9).x>points[3].x,'same-page row change animates before landing');
+assert(cursorPoseAt(points,3.9).lift>0);
 assert.deepEqual(cursorPoseAt(points,4),resting(points[4]));
 assert.deepEqual(cursorPoseAt(points,1.77,1,false),resting(points[0]));
 for(const rate of [.5,1,1.5]){
@@ -51,4 +52,12 @@ state.scrubbing=false;audioEl.playbackRate=1.5;update(1.655);assert.match(dot.st
 prefs.cursor=false;update(4);assert.equal(page1.children.length+page2.children.length,0);assert(removed>=1);
 assert.equal(state.cursorPoints,points);
 assert(source.includes("audioEl.addEventListener('seeking',resetCursorHop)"));assert(source.includes('else if(!audioEl.paused)updateScoreCursor()'));
-console.log('PASS: smooth audio-clock landing, shallow quick hops, 50/100/150% rate, row/page snap, fading trail and reset, seek/pause/reduced-motion/editor guards, unchanged map');
+console.log('PASS: smooth audio-clock landing, shallow quick hops, 50/100/150% rate, row hops/page snap, fading trail and reset, seek/pause/reduced-motion/editor guards, unchanged map');
+
+const rowReturn=[{time:10,page:1,x:.85,y:.22},{time:10.5,page:1,x:.15,y:.45}];
+for(const rate of [.5,1,1.5]){
+ const mid=cursorPoseAt(rowReturn,10.5-Math.min(.5,.46*rate)/2,rate);
+ assert(Math.abs(mid.x-.5)<1e-8);assert(Math.abs(mid.y-.335)<1e-8);assert(mid.lift>20);
+ assert.deepEqual(cursorPoseAt(rowReturn,10.5,rate),resting(rowReturn[1]));
+ assert(cursorTrailAt(rowReturn,10.5-Math.min(.5,.46*rate)/2,rate).length>0);
+}

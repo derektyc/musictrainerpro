@@ -1,7 +1,7 @@
 import {createScoreCache,scoreRevisionKey} from './beta-score-cache.mjs?v=1.1';
-import {RHYTHM_VALUES,calculateRhythmTimes,rhythmNotation,rhythmPlan,restoreRhythmPlan,shiftRhythmPlan,repeatedCursorAt,repeatOrder} from './beta-cursor-rhythm.mjs?v=1.1';
+import {RHYTHM_VALUES,calculateRhythmTimes,rhythmNotation,rhythmPlan,restoreRhythmPlan,shiftRhythmPlan,repeatedCursorAt,repeatOrder,fitRhythmTempo} from './beta-cursor-rhythm.mjs?v=1.3';
 import {alignCursorStart} from './beta-cursor-offset.mjs?v=20261231-24';
-import {cursorPoseAt,cursorTrailAt} from './beta-cursor-animation.mjs?v=1.1';
+import {cursorPoseAt,cursorTrailAt} from './beta-cursor-animation.mjs?v=1.3';
 import {createCursorDraft,pendingCursorIndex,cursorDraftProgress,planCursorPoint,planSpacedCursorPoint,moveCursorGeometry,cursorGuideAt,makeCursorGuide,inferCursorGuides,setCursorDraftTime,moveCursorDraftPoint,validateCursorDraft,copyCursorLine,pasteCursorLine} from './beta-cursor-plan.mjs?v=1.2';
 import {normaliseCursorPoints,shiftCursorPoints,findCursorReuseTargets} from './beta-cursor.mjs?v=20261231-23';
 import {createPlayerSearch} from './beta-player-search.mjs?v=1.1';
@@ -245,6 +245,13 @@ function renderLineCopyTools(editing,canEdit,points){
 function cursorDraft(){return state.cursorDraft??state.cursorPoints}
 function cursorEditorStatus(message){text('cursorSaveStatus',message)}
 function commitCursorDraft(points,selected=state.cursorSelected){
+ // Deleting/inserting/reordering a beat in a generated map changes all
+ // following rhythmic timing. Never silently save the old timestamps or
+ // discard the saved notation. Geometry-only edits remain safe.
+ if(state.cursorPhase==='placement'&&state.cursorRhythmConfig&&points.length){
+  const check=calculateRhythmTimes(points,{...state.cursorRhythmConfig,duration:duration()});
+  if(!check.ok||points.some((p,i)=>!Number.isFinite(p.time)||Math.abs(p.time-check.points[i].time)>.00002))state.cursorRhythmNeedsGenerate=true;
+ }
  state.cursorDraft=points;state.cursorTimedDraft=points.filter(p=>Number.isFinite(p.time));state.cursorSelected=clamp(selected,-1,points.length-1);state.cursorDirty=true;renderCursorPoints();
 }
 function rhythmConfig(){
@@ -297,6 +304,15 @@ function renderRhythmControls(active,canEdit,points){
  text('cursorRhythmPreview',result.ok?points.length+' unique points · '+result.playbackPoints.length+' playback points · '+result.beats.toFixed(2).replace(/\.00$/,'')+' quarter-note beats · starts '+result.points[0].time.toFixed(2)+'s · last point '+result.playbackPoints.at(-1).time.toFixed(2)+'s. Generate to apply timings.':result.error);
  return result;
 }
+function calibrateRhythmTiming(){
+ if(!rhythmAllowed()||audioEl.seeking||state.scrubbing)return;
+ if(!audioEl.paused){toast('Pause at the onset of the selected beat first.');return}
+ const selected=state.cursorSelected;
+ const fit=fitRhythmTempo(cursorDraft(),rhythmConfig(),selected,position(),duration());
+ if(!fit.ok){toast(fit.error);return}
+ state.cursorRhythmConfig=fit.cfg;state.cursorDraft=fit.points;state.cursorRhythmNeedsGenerate=true;state.cursorDirty=true;renderCursorPoints();
+ cursorEditorStatus('Tempo calibrated to '+fit.cfg.bpm.toFixed(4)+' BPM at point #'+(selected+1)+'. Generate timings, review, then save.');
+}
 function generateRhythmTiming(){
  if(!rhythmAllowed())return;
  const result=rhythmResult();if(!result.ok){toast(result.error);return}
@@ -345,7 +361,10 @@ function renderCursorPoints(){
   const index=state.cursorSelected;
   const adjust=(k,v)=>{if(!canEdit||!Number.isFinite(v))return;const result=moveCursorGeometry(cursorDraft(),index,{[k]:v});if(result.ok)commitCursorDraft(result.points,result.index);else toast(result.error)};
   if(rhythm){
-   const t=node('label','Tempo change at point #'+(index+1)+' (optional BPM)','tiny'),input=document.createElement('input');input.type='number';input.min=20;input.max=400;input.step='.1';input.value=selected.rhythmTempo??'';input.placeholder='Keep previous tempo';input.setAttribute('aria-label','Tempo change at selected point');input.onchange=()=>{const v=input.value.trim()===''?null:Number(input.value);if(v!==null&&(!Number.isFinite(v)||v<20||v>400)){toast('Tempo must be 20–400 BPM.');renderCursorPoints();return}setRhythmPoint(index,{rhythmTempo:v})};t.append(input);details.append(t);
+   const t=node('label','Tempo change at point #'+(index+1)+' (optional BPM)','tiny'),input=document.createElement('input');input.type='number';input.min=20;input.max=400;input.step='any';input.value=selected.rhythmTempo??'';input.placeholder='Keep previous tempo';input.setAttribute('aria-label','Tempo change at selected point');input.onchange=()=>{const v=input.value.trim()===''?null:Number(input.value);if(v!==null&&(!Number.isFinite(v)||v<20||v>400)){toast('Tempo must be 20–400 BPM.');renderCursorPoints();return}setRhythmPoint(index,{rhythmTempo:v})};t.append(input);details.append(t);
+   const calibrate=btn('Match selected beat to playhead',calibrateRhythmTiming);calibrate.disabled=!canEdit||index===0;
+   calibrate.title='Set the first beat correctly, then select a later beat and pause at its onset (first occurrence for repeats). Recalculates tempo without moving score points.';
+   details.append(calibrate,node('span','For timing drift: select a later beat and pause at its actual onset, then match and Generate timings. First beat stays fixed.','tiny'));
    const clear=btn('Clear tempo change',()=>setRhythmPoint(index,{rhythmTempo:null}));clear.disabled=selected.rhythmTempo==null;details.append(clear);
   }else if(placement)details.append(field('Page',selected.page,1,state.doc.numPages,1,v=>adjust('page',clamp(Math.round(v),1,state.doc.numPages))),field('X %',(selected.x*100).toFixed(2),0,100,'.1',v=>adjust('x',clamp(v/100,0,1))),field('Y %',(selected.y*100).toFixed(2),0,100,'.1',v=>adjust('y',clamp(v/100,0,1))));
   else {const t=node('label','Time (seconds)','tiny'),input=document.createElement('input');input.type='number';input.min=0;input.max=duration();input.step='.01';input.value=selected.time===null?'':selected.time.toFixed(3);input.setAttribute('aria-label','Selected Rhythm Guide time (seconds)');input.onchange=()=>{if(input.value.trim()!=='')recordPlannedCursor(index,Number(input.value));else renderCursorPoints()};t.append(input);details.append(t);const reset=btn('Clear selected time',()=>{if(!canEdit)return;const copy=cursorDraft().map((p,i)=>i===index?{...p,time:null}:p);commitCursorDraft(copy,index)});reset.disabled=!canEdit||selected.time===null;details.append(reset)}
@@ -409,7 +428,7 @@ function recordPlannedCursor(index,time=position()){
  if(state.role!=='director'||!state.cursorEdit||state.cursorPhase!=='timing'||state.savingSync||!cursorReady())return;
  if(state.loop||state.scrubbing||audioEl.seeking||$('playBtn').textContent.startsWith('Count')){toast('Wait for seeking or count-in to finish before marking a point.');return}
  const result=setCursorDraftTime(cursorDraft(),index,time,duration());if(!result.ok){cursorEditorStatus(result.error);toast(result.error);return}
- if(state.cursorRhythmNeedsGenerate){state.cursorRhythmNeedsGenerate=false;state.cursorRhythmConfig=null}
+ if(state.cursorRhythmConfig){state.cursorRhythmNeedsGenerate=false;state.cursorRhythmConfig=null}
  const next=pendingCursorIndex(result.points);commitCursorDraft(result.points,next<0?index:next);
  cursorEditorStatus('Point #'+(index+1)+' timed at '+time.toFixed(2)+'s. '+(next<0?'All points timed. Save Rhythm Guide & reuse.':'Next: #'+(next+1)+'.'));
 }
@@ -423,7 +442,7 @@ async function saveCursorPoints(){
  if(!state.cursorShiftPending&&state.cursorRhythmConfig?.repeats?.length){const r=rhythmResult();if(!r.ok){toast(r.error);return}points=r.playbackPoints.map(({time,page,x,y})=>({time,page,x,y}))}
  const existing=state.local?null:state.pro.entries[id]||null;const base=existing?.pdfId===pdfId?existing:{...state.cfg,pdfId,markers:state.markers,startPage:state.cfg.startPage||1,endPage:state.cfg.endPage||state.doc.numPages,startTime:state.cfg.startTime||0,endTime:state.cfg.endTime||duration()};
  const plan=state.cursorShiftPending?shiftRhythmPlan(state.cfg.cursorRhythm,points,points[0]?.time-state.cursorPoints[0]?.time):rhythmPlan(cursorDraft(),state.cursorRhythmConfig);
- if(!state.cursorShiftPending&&state.cursorRhythmConfig?.repeats?.length&&!plan){toast('Repeat timings do not match the saved guide. Generate timings again.');return}
+ if(!state.cursorShiftPending&&state.cursorRhythmConfig&&!plan){toast('Rhythm notation does not match the timestamps. Generate timings again before saving.');return}
  const entry={pdfId,cursorRhythm:plan,markers:base.markers,startPage:base.startPage,endPage:base.endPage,startTime:base.startTime,endTime:base.endTime,cursorPoints:points,...(base.derivedFrom?{derivedFrom:base.derivedFrom}:{})};
  const offsetOnly=state.cursorShiftPending;
  const matches=state.local||offsetOnly?[]:findCursorReuseTargets(source,entry,state.catalogue,state.pro.entries).map(t=>({...t,expected:state.pro.entries[t.track.id]||null}));

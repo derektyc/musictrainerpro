@@ -39,6 +39,25 @@ export function calculateRhythmTimes(points,{bpm,start,duration,defaultBeats=1,r
  return {ok:true,points:mapped,playbackPoints,end:clock,beats};
 }
 
+// Calibrate the whole notated guide from its known first beat and one
+// later beat in the recording. Preserve all durations, repeats, geometry,
+// and relative tempo changes. No playback or saved state is mutated.
+export function fitRhythmTempo(points,cfg,index,actual,duration){
+ const fail=error=>({ok:false,error});
+ const predicted=calculateRhythmTimes(points,{...cfg,duration:Infinity});
+ if(!predicted.ok)return predicted;
+ if(!Number.isInteger(index)||index<=0||index>=points.length||!Number.isFinite(actual)||actual<=cfg.start||actual>duration)
+  return fail('Select a later beat and pause the recording at its exact onset.');
+ const elapsed=predicted.points[index].time-cfg.start, observed=actual-cfg.start;
+ if(elapsed<=0||observed<=0)return fail('The selected beat must follow the first beat.');
+ const factor=elapsed/observed;
+ const adjusted={...cfg,bpm:cfg.bpm*factor};
+ const draft=points.map(p=>({...p,rhythmTempo:p.rhythmTempo==null?null:p.rhythmTempo*factor}));
+ const generated=calculateRhythmTimes(draft,{...adjusted,duration});
+ if(!generated.ok)return generated;
+ return {ok:true,cfg:adjusted,points:draft,generated};
+}
+
 // Self-contained vector notation; no platform-dependent music font required.
 export function rhythmNotation(beats,rest=false){
  const val=RHYTHM_VALUES.find(([v])=>v===beats)||RHYTHM_VALUES.find(([v])=>v===1);
