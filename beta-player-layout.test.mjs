@@ -30,9 +30,18 @@ context.rememberPlayerAnchor();restored=null;context.resizePlayerLayout();assert
 for(const key of ['dirty','markerEdit','markers','track','inkStrokes','rate','zoom'])assert.equal(state[key],before[key]);
 state.role='teacher';context.setFullSyncDrawer(true);assert.equal(state.fullSyncOpen,false);
 state.view='library';context.applyPlayerLayout();context.togglePlayerFullscreen(true);assert.equal(state.full,false);assert.equal(classes.get('player-workspace'),false);
-assert.match(source,/async function openMedia\([^]*?state\.zoom=80;/);
-assert.match(source,/function openEmptyPlayer\([^]*?state\.zoom=80;/);
+assert.match(source,/async function openMedia\([^]*?state\.zoom=prefs\.zoom;/);
+assert.match(source,/function openEmptyPlayer\([^]*?state\.zoom=prefs\.zoom;/);
 assert(!code.includes('state.zoom=80'));
 const css=readFileSync(new URL('./beta-style.css',import.meta.url),'utf8');
 assert.match(css,/sync-drawer-open #playerView \.score-region\{margin-right:var\(--sync-dock-space\)\}/);assert.match(css,/width:calc\(var\(--sync-dock-space\) - 12px\)/);
-console.log('Docked/fullscreen layout, non-overlapping drawer, anchor restoration, role guards and 80% zoom passed.');
+console.log('Docked/fullscreen layout, non-overlapping drawer, anchor restoration, role guards and saved zoom passed.');
+
+// First-time default and invalid values are deterministic; adjustments persist globally.
+const zoomFn=source.match(/function preferredZoom\(value\)\{[^}]+\}/)[0];
+const preferredZoom=new Function(zoomFn+';return preferredZoom')();
+for(const input of [null,'','invalid','0','250',Infinity])assert.equal(preferredZoom(input),80);
+assert.equal(preferredZoom('65'),65);assert.equal(preferredZoom(92),90);
+assert.match(source,/prefs\.zoom=state\.zoom;safely\(\(\)=>localStorage\.setItem\('dt-mtp-player-zoom-v1'/);
+assert.match(source,/async function openTrack\([^)]*fullscreen=false/);
+assert.match(source,/async function openMedia\([^)]*fullscreen=false/);
