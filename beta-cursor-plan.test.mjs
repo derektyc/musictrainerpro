@@ -180,3 +180,33 @@ vmctx.startCursorGuide();vmctx.addCursorPoint({clientX:100,clientY:600},1);vmctx
 vmctx.startCursorGuide();vmctx.addCursorPoint({clientX:100,clientY:700},1);vmctx.addCursorPoint({clientX:800,clientY:700},1);vmctx.cancelGuideCount();assert($('cursorGuideCountTools').hidden);assert.equal(state.cursorDraft.length,13);vmctx.addCursorPoint({clientX:200,clientY:700},1);assert.equal(state.cursorDraft.length,14);
 vmctx.setCursorPass('rhythm');vmctx.generateRhythmTiming();assert(!$('cursorSave').disabled);
 console.log('PASS: continuous paste, cancel/generate stops paste; evenly spaced guide counts, invalid and single-point counts, skip, no overwrite, regenerate timing.');
+
+
+// v1.5: select non-contiguous notes, ranges and touch-friendly toggle.
+// Actual score glyph handlers and bulk palette preserve geometry, tempo changes and unselected notes.
+const multiSource=Array.from({length:8},(_,i)=>({page:i<5?1:2,x:.1+(i%5)*.15,y:.2,time:1+i*.5,rhythmBeats:1,rhythmRest:false,...(i===3?{rhythmTempo:90}:{})}));
+Object.assign(state,{role:'director',cursorEdit:true,cursorPhase:'rhythm',cursorDraft:structuredClone(multiSource),cursorRhythmConfig:{bpm:120,start:1,defaultBeats:1},cursorRhythmNeedsGenerate:false,cursorDirty:false,cursorSelected:-1,markers,markerEdit:false,dirty:false,savingSync:false,cursorGuides:[]});
+vmctx.resetRhythmMulti();
+function glyph(i){return state.pages.get(multiSource[i].page).div.children.find(e=>e.attrs['aria-label']?.startsWith('Edit rhythm point '+(i+1)+':'))}
+function click(i,mods={}){glyph(i).onclick({stopPropagation(){},preventDefault(){},...mods})}
+click(1,{ctrlKey:true});click(3,{ctrlKey:true});click(6,{ctrlKey:true});
+assert.equal($('cursorRhythmChoose').textContent,'Choose rhythm (3)');
+assert.equal(glyph(1).attrs['aria-pressed'],'true');assert.equal(glyph(2).attrs['aria-pressed'],'false');assert.equal(glyph(6).attrs['aria-pressed'],'true');
+vmctx.applySelectedRhythm();assert(!$('rhythmPalette').hidden);
+let grid=$('rhythmPalette').children.find(x=>x.cls==='rhythm-palette-grid');
+grid.children.find(x=>x.attrs['aria-label']==='Eighth (½) note'||x.attrs['aria-label']?.startsWith('Eighth (')).onclick();
+assert(state.cursorRhythmNeedsGenerate&&state.cursorDirty);assert($('cursorSave').disabled);
+assert.deepEqual(state.cursorDraft.map(p=>p.rhythmBeats),[1,.5,1,.5,1,1,.5,1]);
+assert.equal(state.cursorDraft[3].rhythmTempo,90);
+assert.deepEqual(state.cursorDraft.map(({page,x,y,time})=>({page,x,y,time})),multiSource.map(({page,x,y,time})=>({page,x,y,time})));
+click(3,{ctrlKey:true});assert.equal($('cursorRhythmChoose').textContent,'Choose rhythm (2)');
+click(2,{shiftKey:true});assert.equal($('cursorRhythmChoose').textContent,'Choose rhythm (2)');assert.equal(glyph(2).attrs['aria-pressed'],'true');assert.equal(glyph(3).attrs['aria-pressed'],'true');
+vmctx.applySelectedRhythm();$('rhythmPalette').children.find(x=>x.cls==='rhythm-palette-modes').children[1].onclick();
+grid=$('rhythmPalette').children.find(x=>x.cls==='rhythm-palette-grid');grid.children.find(x=>x.attrs['aria-label']==='Quarter (1) rest').onclick();
+assert(state.cursorDraft[2].rhythmRest&&state.cursorDraft[3].rhythmRest);assert(!state.cursorDraft[1].rhythmRest);
+vmctx.toggleRhythmMulti();click(0);click(7);assert.equal($('cursorRhythmChoose').textContent,'Choose rhythm (2)');vmctx.applySelectedRhythm();$('rhythmPalette').children.at(-1).onclick();assert.equal(state.cursorDraft[0].rhythmBeats,null);assert.equal(state.cursorDraft[7].rhythmBeats,null);
+vmctx.beginRepeatPick();assert($('cursorRhythmChoose').disabled);click(1);click(3);assert.equal(state.cursorRepeatPick.first,1);assert.equal(state.cursorRepeatPick.last,3);state.cursorRepeatPick=null;vmctx.resetRhythmMulti();
+click(4);assert(!$('rhythmPalette').hidden);assert.equal($('cursorRhythmChoose').textContent,'Choose rhythm (1)');
+vmctx.generateRhythmTiming();assert(!$('cursorSave').disabled);assert(!state.cursorRhythmNeedsGenerate);assert.deepEqual(state.markers,markers);
+state.role='teacher';const original=structuredClone(state.cursorDraft);vmctx.selectRhythmPoint(1,{ctrlKey:true});vmctx.setRhythmPoints([1,2],{rhythmBeats:4});assert.deepEqual(state.cursorDraft,original);
+console.log('PASS: Ctrl/Cmd individual selection, Shift range, multi-select tap, bulk notes/rests/default, deselect, preserve tempo, geometry and existing timings until generate, repeat independence and director restriction.');
