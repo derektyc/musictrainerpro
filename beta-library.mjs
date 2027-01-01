@@ -127,7 +127,7 @@ export function createSongLibrary(ctx){
  const badges=el('div',null,'library-sync-badges');
  const update=()=>{const status=librarySyncStatus(f,select.value,state.catalogue,state.pro.entries);
   const scroll=el('span',status.scroll?'✓ Scrolling synced':'○ Scrolling not synced','library-sync-badge '+(status.scroll?'mapped':'unmapped'));
-  const cursor=el('span',status.cursor?(status.scroll?'✓ Cursor synced':'○ Cursor mapped · needs scrolling sync'):'○ Cursor not synced','library-sync-badge '+(status.cursor&&status.scroll?'mapped':'unmapped'));
+  const cursor=el('span',status.cursor?(status.scroll?'✓ Rhythm synced':'○ Rhythm Guide mapped · needs scrolling sync'):'○ Rhythm not synced','library-sync-badge '+(status.cursor&&status.scroll?'mapped':'unmapped'));
   badges.replaceChildren(scroll,cursor);
  };
  div.querySelector('.library-row-detail').append(badges);select.addEventListener('change',update);update();
