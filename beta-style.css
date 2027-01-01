@@ -440,3 +440,114 @@ body.player-workspace.sync-drawer-open #closeFullSync{display:inline-flex;align-
 .rhythm-palette-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-bottom:6px}
 .rhythm-palette-grid button{display:flex;flex-direction:column;align-items:center;min-height:46px;padding:2px;line-height:1.1}
 .rhythm-palette-grid svg{width:23px;height:29px;flex:none}.rhythm-palette-grid span{font-size:9px;text-align:center}
+
+
+/* DT Music Academy: branding from the supplied original logo (gold → coral on plum).
+   Playback overlays, PDF themes, drawing colours and semantic status badges remain separate. */
+:root{
+  --nav:#1a121b;
+  --ink:#fff7f2;
+  --paper:#170f18;
+  --green:#f9ba6b;
+  --mint:#443025;
+  --muted:#c0afb9;
+  --line:#493944;
+  --amber:#ed7461;
+  --white:#241c25;
+  --shadow:0 5px 24px #09050a55;
+  --accent:#f9ba6b;
+  --accent-hover:#ffcc8d;
+  --accent-ink:#23151b;
+  --brand-coral:#ed7461;
+  --brand-soft:#ffd8aa;
+  --brand-active:#402a2c;
+  --brand-raised:#312630;
+  --brand-raised-hover:#41313b;
+  --brand-border:#705456;
+  --brand-input:#201820;
+  --brand-gradient:linear-gradient(110deg,#f9ba6b 5%,#f5a26b 52%,#ed7461 100%)
+}
+body{background:var(--paper);color:var(--ink)}
+.side{background:var(--nav);border-right-color:var(--line);color:var(--ink)}
+.mark.academy-logo-mark{position:relative;overflow:hidden;flex:0 0 43px;background:#171018;border:1px solid #533339;border-radius:11px}
+.mark.academy-logo-mark img{position:absolute;display:block;max-width:none;width:300%;height:auto;left:-100%;top:-92%}
+.brand b{color:var(--ink)}
+.brand small,.side .foot{color:var(--muted)}
+.nav{color:var(--muted)}
+.nav.active{background:var(--brand-active);color:var(--accent);box-shadow:inset 3px 0 var(--brand-coral)}
+.nav:hover{background:var(--brand-raised-hover)}
+.top,.card,.panel,.dialog,.playhead,.transport{background:var(--white);border-color:var(--line);color:var(--ink)}
+.primary,.transport .play{background:var(--brand-gradient);color:var(--accent-ink)}
+.primary:hover,.transport .play:hover{background:var(--accent-hover);color:var(--accent-ink)}
+.secondary,.zoomctrl button{background:var(--brand-raised);border-color:var(--line);color:var(--ink)}
+.secondary:hover,.zoomctrl button:hover{background:var(--brand-raised-hover);border-color:var(--brand-border);color:var(--accent)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline-color:var(--accent)}
+.role,.seg{background:var(--paper);border-color:var(--line)}
+.role button,.seg button{color:var(--muted)}
+.role .active,.seg .active{background:var(--brand-active);color:var(--accent);border-color:var(--brand-border)}
+.kicker,.linkbtn,.library-breadcrumb .linkbtn,.library-icon,.heroIcon,.chartcol b,.zoomctrl output{color:var(--accent)}
+.tag{background:var(--brand-active);color:var(--brand-soft);border-color:var(--brand-border)}
+.tag.warn{background:#443025;color:var(--brand-soft);border-color:#805947}
+.tag.grey{background:var(--brand-raised);color:var(--muted);border-color:var(--line)}
+.tag.bad{background:#48292e;color:#ffc1be;border-color:#805054}
+.tag.blue{background:#243b4e;color:#b4d9ff;border-color:#415b73}
+.stat .num{color:var(--ink)}
+table th{background:var(--nav);color:var(--muted)}
+td,th,.rows>.item{border-color:var(--line)}
+.avatar{background:var(--brand-active);color:var(--brand-soft)}
+.avatar.blue{background:#263d54;color:#afd6fe}
+.avatar.pink{background:#472c42;color:#f4b3dc}
+.bar{background:var(--brand-raised)}
+.bar i,.chartcol i{background:var(--brand-gradient)}
+.cover{background:linear-gradient(130deg,#49302c,var(--white));color:var(--brand-soft)}
+.cover.blue{background:linear-gradient(130deg,#273b53,#242b32);color:#93c5fd}
+.cover.amber{background:linear-gradient(130deg,#59352c,var(--white));color:var(--accent)}
+.input,input,select,textarea{background:var(--brand-input);color:var(--ink);border-color:var(--brand-border)}
+input::placeholder,textarea::placeholder{color:#ae9aa7}
+.note,.banner{background:var(--brand-raised);color:var(--ink);border-color:var(--line);border-left-color:var(--brand-coral)}
+.hero{background:linear-gradient(115deg,#352326,var(--white) 72%);border-color:#68423e}
+.empty{background:var(--brand-input);color:var(--muted);border-color:var(--brand-border)}
+.toast{background:var(--brand-raised);color:var(--ink);border-color:var(--brand-border);border-left-color:var(--brand-coral)}
+.danger{background:#48292e;color:#ffc1be;border-color:#805054}
+.timeline,.zoomctrl input,.library-row input[type=checkbox],.bulk-sync-row input[type=checkbox],.management-page input[type=checkbox]{accent-color:var(--accent)}
+.pressed,.transport .pressed,.zoomctrl #scoreCursorBtn.pressed:not(:disabled),.fullscore #fullSyncToggle[aria-expanded=true],body.player-workspace #fullSyncToggle[aria-expanded=true],#drawToggle[aria-pressed="true"],.draw-tools button[aria-pressed="true"]{background:var(--brand-active);color:var(--accent);border-color:var(--brand-border)}
+.loopbound{background:var(--brand-raised);border-color:var(--line)}
+.loopcaption{color:var(--brand-soft)}.looprail{background:var(--line)}.loopshade{background:#c58a56}
+.looprange::-webkit-slider-thumb{background:var(--accent);border-color:var(--white)}
+.looprange::-moz-range-thumb{background:var(--accent);border-color:var(--white)}
+.loopflag{background:var(--accent);color:var(--accent-ink)}
+.looprange.end::-webkit-slider-thumb{background:var(--brand-coral);border-color:var(--white)}
+.looprange.end::-moz-range-thumb{background:var(--brand-coral);border-color:var(--white)}
+.loopflag.end{background:var(--brand-coral);color:var(--accent-ink)}
+.draw-tools,.fullscore.sync-drawer-open .player-side,body.player-workspace.sync-drawer-open #playerView #syncSide,.transport-track #playerSearchResults{background:var(--white);border-color:var(--line)}
+.library-drop{border-color:var(--brand-border)}
+.library-drop.drag-active{border-color:var(--accent);background:#f9ba6b18}
+.library-row.selected-row{background:#f9ba6b12}
+.library-move-dialog,.bulk-sync-picker-panel{background:var(--brand-raised);border-color:var(--line)}
+.bulk-sync-row,.bulk-sync-picker-result{border-color:var(--line)}
+.bulk-sync-master{background:var(--brand-active);border-color:var(--brand-border)}
+.bulk-sync-master .tiny,.bulk-sync-row .manual-track-label{color:var(--brand-soft)}
+.transport .timeline-marker{background:var(--brand-active);color:var(--accent);border-color:var(--brand-border)}
+.transport .timeline-marker:hover,.transport .timeline-marker:focus-visible{background:var(--accent);color:var(--accent-ink);outline-color:var(--brand-soft)}
+.transport .timeline-marker.current{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.marker-key-hint{background:var(--brand-raised);color:var(--accent);border-color:var(--brand-border)}
+#playerSearchResults li[aria-selected=true],#playerSearchResults li:hover{background:var(--brand-active);color:var(--accent)}
+.modal{background:#0c080dcc}
+.rhythm-palette{background:var(--white);border-color:#22d3ee;color:var(--ink)}
+/* Score ink and page colours are intentionally not recoloured. */
+@media(max-width:650px){
+  body:not(.fullscore) .side{display:flex;flex-direction:row;align-items:center;gap:7px}
+  .side .brand{display:flex;flex:none;gap:0}
+  .side .brand>div:nth-child(2){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .side nav{flex:1;min-width:0}
+  .mark.academy-logo-mark{width:35px;height:35px;flex-basis:35px;border-radius:8px}
+}
+
+/* Audio-clock rhythm ball: short, translucent local trail. */
+.pdf-cursor-trail{position:absolute;width:13px;height:13px;border-radius:50%;background:#facc15;z-index:3;pointer-events:none;transform-origin:center;will-change:transform,opacity}
+@media(prefers-reduced-motion:reduce){.pdf-cursor-trail{display:none!important}}
+
+.pdf-playback-cursor{background:#F9BA6B;border:2px solid #231821;box-shadow:0 0 0 1px #F9BA6B88;z-index:5}
+.pdf-cursor-trail{background:#F9BA6B}
+
+.cursor-repeat-tools{border-top:1px solid var(--line);padding:8px 0;margin-top:6px}.cursor-repeat-tools label{margin:0;max-width:90px;font-size:11px}.cursor-repeat-tools input{padding:4px;width:100%}.pdf-rhythm-notation.repeat-beat{outline:2px solid #facc15;outline-offset:2px;border-radius:4px}
