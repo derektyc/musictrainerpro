@@ -1,4 +1,4 @@
-import {shiftRhythmPlan} from './beta-cursor-rhythm.mjs?v=20270101-28';
+import {shiftRhythmPlan} from './beta-cursor-rhythm.mjs?v=1.1';
 import {shiftCursorPoints} from './beta-cursor.mjs?v=20261231-18';
 import {normaliseMarkers,clamp} from './beta-core.mjs?v=20261229-1';
 const VARIANT=/(?:full(?:\s+(?:track|version|mix|song))?(?:\s+(?:with|without|no)\s+vocals?)?|backing(?:\s+(?:track|version|mix))?|(?:(?:drums?|guitar|bass|keys?|piano|vocals?)\s+)?bt(?:\s+(?:(?:no|with)\s+click|click))?|minus\s*one|instrumental|karaoke|play\s*along|accompaniment|no\s+(?:drums?|guitar|bass|vocals?|piano|keys?))/i;
@@ -117,7 +117,7 @@ export function createSyncReuse(ctx){
  }
  function choose(s){selected=s;sourceBlob=null;estimate=null;generation++;$('reuseOffset').value='0';$('reuseApply').disabled=!s;$('reuseAnalyse').disabled=!s;status(s?'Selected '+s.track.name+'. Analyse timing or enter a manual offset.':'Choose a synced source.')}
  function safeApply(offset,aut=false){
-  if(!current()||!selected)return false;if(state.cursorDirty||state.cursorEdit){status('Save or finish cursor editing before reusing sync lines.');return false}
+  if(!current()||!selected)return false;if(state.cursorDirty||state.cursorEdit){status('Save or finish Rhythm Guide editing before reusing sync lines.');return false}
   if(aut&&(state.markers.length||state.dirty||state.markerEdit||!estimate?.ok))return false;
   if(!aut&&(state.markers.length||state.dirty)&&!confirm('Replace this target track’s current markers with the selected source mapping? The original source will not change.'))return false;
   try{
@@ -125,7 +125,7 @@ export function createSyncReuse(ctx){
    if(shifted.dropped&&aut){status('Timing matched, but '+shifted.dropped+' source markers fall outside the target audio. Review the offset and Apply manually.');return false}
    if(shifted.dropped&&!confirm(shifted.dropped+' source marker(s) fall outside the target audio and will be omitted. Continue?'))return false;
    const cursor=selected.cfg.cursorPoints?.length?shiftCursorPoints(selected.cfg.cursorPoints,offset,getDuration()):null;
-   if(cursor&&!cursor.ok){status('Cursor point(s) would fall outside target audio. Review the offset.');return false}
+   if(cursor&&!cursor.ok){status('Rhythm Guide point(s) would fall outside target audio. Review the offset.');return false}
    let {dropped,...cfg}=shifted;state.cfg={...state.cfg,...cfg,...(cursor?{cursorPoints:cursor.points,cursorRhythm:shiftRhythmPlan(selected.cfg.cursorRhythm,cursor.points,offset)}:{})};state.markers=cfg.markers;if(cursor)state.cursorPoints=cursor.points;state.dirty=true;
    state.reuseProvenance={sourceTrackId:selected.track.id,sourceName:selected.track.name,offsetSeconds:offset,method:estimate?.ok&&Math.abs(estimate.offset-offset)<.025?'audio-onset-alignment':'manual-offset',confidence:estimate?.ok?Number(estimate.confidence.toFixed(3)):null};
    renderMarkers();if(state.auto&&!state.markerEdit)syncToTime(true);
