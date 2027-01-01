@@ -551,3 +551,5 @@ input::placeholder,textarea::placeholder{color:#ae9aa7}
 .pdf-cursor-trail{background:#F9BA6B}
 
 .cursor-repeat-tools{border-top:1px solid var(--line);padding:8px 0;margin-top:6px}.cursor-repeat-tools label{margin:0;max-width:90px;font-size:11px}.cursor-repeat-tools input{padding:4px;width:100%}.pdf-rhythm-notation.repeat-beat{outline:2px solid #facc15;outline-offset:2px;border-radius:4px}
+
+.cursor-line-tools{margin:6px 0 9px;padding:7px;border:1px solid var(--line);border-radius:8px}.cursor-line-tools p{margin-top:5px;color:#67e8f9}.cursor-line-tools[hidden]{display:none}

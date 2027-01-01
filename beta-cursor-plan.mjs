@@ -84,3 +84,29 @@ export function validateCursorDraft(points,duration,pageCount){
  }
  return {ok:true,points:createCursorDraft(points)};
 }
+
+// Copy only visual layout and note/rest duration; never copy playback timestamps
+// or tempo-change events. Fit relative spacing to two new destination anchors.
+export function copyCursorLine(points,index,tolerance=.008){
+ const source=points[index];if(!source)return {ok:false,error:'Select a beat on the line to copy.'};
+ const row=points.filter(p=>p.page===source.page&&Math.abs(p.y-source.y)<=tolerance).sort((a,b)=>a.x-b.x);
+ if(!row.length)return {ok:false,error:'No points on this line.'};
+ const left=row[0].x,width=row.at(-1).x-left;
+ if(row.length>1&&width<1e-8)return {ok:false,error:'This line has overlapping beats.'};
+ const beats=row.map(p=>({fraction:width?(p.x-left)/width:0,rhythmBeats:p.rhythmBeats??null,rhythmRest:!!p.rhythmRest}));
+ if(beats.some((p,i)=>i>0&&p.fraction<=beats[i-1].fraction))return {ok:false,error:'This line has overlapping beats.'};
+ return {ok:true,beats,source:{page:source.page,y:source.y}};
+}
+export function pasteCursorLine(points,clipboard,start,end,repeats=[]){
+ const fail=error=>({ok:false,error});
+ const guide=makeCursorGuide(start,end);
+ if(!guide)return fail('Click a different end position on the same page.');
+ if(!clipboard?.beats?.length)return fail('Copy a line first.');
+ if(points.length+clipboard.beats.length>5000)return fail('The guide cannot exceed 5,000 points.');
+ if(points.some(p=>p.page===guide.page&&Math.abs(p.y-guide.y)<=.008))return fail('This destination line already has points. Select an empty line; no points were changed.');
+ const added=clipboard.beats.map(b=>({time:null,page:guide.page,x:Number((guide.start+b.fraction*(guide.end-guide.start)).toFixed(12)),y:guide.y,rhythmBeats:b.rhythmBeats,rhythmRest:b.rhythmRest,rhythmTempo:null}));
+ const at=points.findIndex(p=>comparePosition(p,added[0])>0),index=at<0?points.length:at;
+ if(repeats.some(r=>index>r.first&&index<=r.last))return fail('That line is inside a repeat range. Remove the repeat first, then paste the line.');
+ const shifted=repeats.map(r=>index<=r.first?{...r,first:r.first+added.length,last:r.last+added.length}:{...r});
+ return {ok:true,points:[...points.slice(0,index),...added,...points.slice(index)],index,guide:{...guide,explicit:true},repeats:shifted,count:added.length};
+}
