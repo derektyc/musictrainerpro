@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import {normaliseMeter,meterInfo,meterAt,quarterTempo,printedTempo,detectScoreMarkings,saveMeterMetadata,restoreMeterMetadata} from './beta-score-meter.mjs';
+import {calculateRhythmTimes,rhythmPlan,restoreRhythmPlan,shiftRhythmPlan} from './beta-cursor-rhythm.mjs';
+assert.equal(normaliseMeter(' 06 / 8 '),'6/8');
+assert.equal(normaliseMeter('3/5'),null);assert.equal(normaliseMeter('0/4'),null);
+assert.deepEqual(meterInfo('6/8'),{signature:'6/8',numerator:6,denominator:8,pulse:1.5,pulses:2,barQuarterBeats:3,compound:true});
+assert.equal(meterInfo('3/4').pulses,3);assert.equal(meterInfo('2/2').pulse,2);
+assert.equal(meterInfo('7/8').pulse,.5);assert.equal(meterInfo('9/16').pulse,.75);
+assert.equal(quarterTempo(80,1.5),120);assert.equal(quarterTempo(100,.5),50);assert.equal(quarterTempo(30,.25),null);assert.equal(quarterTempo(401,1),null);assert.equal(printedTempo(120,1.5),80);
+const marking=(str,x,y)=>({str,transform:[10,0,0,10,x,y],height:10});
+const detection=detectScoreMarkings([marking('♩.',40,700),marking('=',56,700),marking('80',68,700),marking('6',40,600),marking('8',40,593),marking('Time signature 3/4',40,500),marking('♪ = 90',30,300),marking('dotted quarter note = 96',30,200),marking('120 BPM',40,100),marking('𝄵',40,80)]);
+assert(detection.tempos.some(v=>v.bpm===80&&v.unit===1.5&&v.quarterBpm===120));assert(detection.tempos.some(v=>v.bpm===90&&v.unit===.5));
+assert(detection.tempos.some(v=>v.bpm===96&&v.unit===1.5));assert(detection.tempos.some(v=>v.bpm===120&&v.unit===1));assert(detection.meters.some(v=>v.signature==='6/8'));assert(detection.meters.some(v=>v.signature==='3/4'));assert(detection.meters.some(v=>v.signature==='2/2'));
+assert.deepEqual(detectScoreMarkings([]),{tempos:[],meters:[]});
+assert.deepEqual(detectScoreMarkings([{str:'Page 120; copyright 2027; 21/3/2026'}]),{tempos:[],meters:[]});
+const draft=Array.from({length:8},(_,i)=>({time:null,page:1,x:.1+i*.08,y:.4,...(i===4?{rhythmTempo:quarterTempo(100,.5),rhythmTempoUnit:.5,rhythmMeter:'3/4'}:{})}));
+const cfg={bpm:quarterTempo(80,1.5),start:1,defaultBeats:1.5,rhythmMeter:'6/8',rhythmTempoUnit:1.5};
+const generated=calculateRhythmTimes(draft,{...cfg,duration:100});assert(generated.ok);
+assert.deepEqual(generated.points.map(p=>p.time),[1,1.75,2.5,3.25,4,5.8,7.6,9.4]);
+assert.equal(meterAt(draft,3,cfg.rhythmMeter).signature,'6/8');assert.equal(meterAt(draft,4,cfg.rhythmMeter).signature,'3/4');
+const plan=rhythmPlan(generated.points,cfg);
+assert(plan);assert.deepEqual(Object.keys(plan),['bpm','start','defaultBeats','values']);assert.deepEqual(plan.values[4],[null,0,50]);
+assert(!('rhythmMeter' in plan)); // no changes to existing shared server schema
+const points=generated.playbackPoints.map(({time,page,x,y})=>({time,page,x,y})),storage=new Map();
+const local={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
+assert(saveMeterMetadata(local,'teacher:score',plan,points,cfg,generated.points));
+const saved=restoreRhythmPlan(plan,points),restored=restoreMeterMetadata(local,'teacher:score',plan,points,saved);
+assert.equal(restored.cfg.rhythmMeter,'6/8');assert.equal(restored.cfg.rhythmTempoUnit,1.5);assert.equal(restored.draft[4].rhythmMeter,'3/4');
+const shifted=points.map(p=>({...p,time:p.time+2})),shiftedPlan=shiftRhythmPlan(plan,shifted,2);
+const copy=restoreMeterMetadata(local,'teacher:score',shiftedPlan,shifted,restoreRhythmPlan(shiftedPlan,shifted));assert.equal(copy.cfg.rhythmMeter,'6/8');assert.equal(copy.draft[4].rhythmTempoUnit,.5);
+assert.deepEqual(restoreMeterMetadata(local,'other:score',plan,points,saved),saved);
+const moved=points.map((p,i)=>i===7?{...p,y:.6}:p);
+assert.deepEqual(restoreMeterMetadata(local,'teacher:score',plan,moved,saved),saved);
+assert.equal(saved.cfg.rhythmMeter,undefined);assert.equal(saved.draft[4].rhythmMeter,undefined); // no mutation
+assert(!saveMeterMetadata({setItem(){throw Error('quota')}},'x',plan,points,cfg,draft));
+console.log('PASS: editable score-meter detection, text/split-glyph tempo, safe suggestions, compound-meter pulses, quarter conversion, unchanged shared format, local same-PDF count-in reuse, context/geometry isolation.');

@@ -36,11 +36,11 @@ export function moveCursorGeometry(points,index,geometry){
  return {ok:true,...inserted};
 }
 export function cursorGuideAt(guides,geometry,tolerance=.035){
- return guides.filter(g=>g.page===geometry.page&&geometry.x>=g.start-1e-8&&geometry.x<=g.end+1e-8&&Math.abs(g.y-geometry.y)<=tolerance)
+ return guides.filter(g=>g.page===geometry.page&&Math.abs(g.y-geometry.y)<=tolerance)
   .sort((a,b)=>Math.abs(a.y-geometry.y)-Math.abs(b.y-geometry.y))[0]||null;
 }
-export function makeCursorGuide(start,end){
- if(!start||start.page!==end.page||Math.abs(start.x-end.x)<.005)return null;
+export function makeCursorGuide(start,end,minWidth=.005){
+ if(!start||start.page!==end.page||Math.abs(start.x-end.x)<minWidth)return null;
  return {page:start.page,y:start.y,start:Math.min(start.x,end.x),end:Math.max(start.x,end.x)};
 }
 export function inferCursorGuides(points){
@@ -54,11 +54,11 @@ export function planSpacedCursorPoint(points,alignment,percent){
  if(points.length>=5000)return err('Cursor point limit reached. Remove a point first.');
  if(!num(percent)||percent<.1||percent>100)return err('Set spacing between 0.1% and 100% of page width.');
  if(!alignment)return err('Set new alignment, then click the first point of the staff row.');
- const row=points.filter(p=>sameRow(p,alignment)&&p.x>=(alignment.start??0)&&p.x<=(alignment.end??1));
+ const row=points.filter(p=>sameRow(p,alignment));
  const last=row.reduce((right,p)=>!right||p.x>right.x?p:right,null);
  if(!last)return err('Set new alignment, then click the first point of the staff row.');
  const x=Number((last.x+percent/100).toFixed(12));
- if(x>(alignment.end??1)||x<=last.x)return err('End of staff row. Choose Set line guide or Set new alignment for the next row.');
+ if(x>1||x<=last.x)return err('End of staff row. Choose Set line guide or Set new alignment for the next row.');
  return planCursorPoint(points,{page:last.page,x,y:alignment.y},alignment);
 }
 export function setCursorDraftTime(points,index,time,duration){
@@ -97,9 +97,9 @@ export function copyCursorLine(points,index,tolerance=.008){
  if(beats.some((p,i)=>i>0&&p.fraction<=beats[i-1].fraction))return {ok:false,error:'This line has overlapping beats.'};
  return {ok:true,beats,source:{page:source.page,y:source.y}};
 }
-export function pasteCursorLine(points,clipboard,start,end,repeats=[]){
+export function pasteCursorLine(points,clipboard,start,end,repeats=[],minWidth=.005){
  const fail=error=>({ok:false,error});
- const guide=makeCursorGuide(start,end);
+ const guide=makeCursorGuide(start,end,minWidth);
  if(!guide)return fail('Click a different end position on the same page.');
  if(!clipboard?.beats?.length)return fail('Copy a line first.');
  if(points.length+clipboard.beats.length>5000)return fail('The guide cannot exceed 5,000 points.');
@@ -133,19 +133,19 @@ export function moveCursorGroup(points,indexes,delta,boundsFor=()=>({start:0,end
   if(selected.has(a.i)===selected.has(b.i))continue;
   if(selected.has(a.i))hi=Math.min(hi,Math.max(0,gap-GROUP_GAP));else lo=Math.max(lo,Math.min(0,GROUP_GAP-gap));
  }
- if(lo>hi)return {ok:false,error:'The selected balls cannot fit within their line boundaries.'};
+ if(lo>hi)return {ok:false,error:'The selected balls cannot fit on the PDF page.'};
  const applied=Math.min(hi,Math.max(lo,delta));
  return {ok:true,delta:applied,points:points.map((p,i)=>selected.has(i)?{...p,x:Number((p.x+applied).toFixed(12))}:p)};
 }
-export function spaceCursorGroup(points,indexes,percent,boundsFor=()=>({start:0,end:1})){
+export function spaceCursorGroup(points,indexes,percent,boundsFor=()=>({start:0,end:1}),anchorX=null){
  const ids=groupIndexes(points,indexes);
  if(ids.length<2)return {ok:false,error:'Select at least two balls.'};
  if(!num(percent)||percent<.1||percent>100)return {ok:false,error:'Enter spacing from 0.1% to 100% of the PDF width.'};
  const first=points[ids[0]];
  if(ids.some(i=>!sameRow(points[i],first)))return {ok:false,error:'Select balls on the same line to adjust their spacing.'};
- const sorted=ids.sort((a,b)=>points[a].x-points[b].x),left=points[sorted[0]].x;
+ const sorted=ids.sort((a,b)=>points[a].x-points[b].x),left=anchorX??points[sorted[0]].x;
  const positions=new Map(sorted.map((id,i)=>[id,Number((left+i*percent/100).toFixed(12))]));
- if(sorted.some(id=>{const b=boundsFor(points[id]),x=positions.get(id);return x<b.start-1e-10||x>b.end+1e-10}))return {ok:false,error:'The selected balls would extend beyond their line boundaries.'};
+ if(sorted.some(id=>{const b=boundsFor(points[id]),x=positions.get(id);return x<b.start-1e-10||x>b.end+1e-10}))return {ok:false,error:'The selected balls would extend beyond the PDF page.'};
  const row=groupRows(points,ids)[0];
  for(let i=1;i<row.length;i++){
   const a=row[i-1],b=row[i];
@@ -154,4 +154,38 @@ export function spaceCursorGroup(points,indexes,percent,boundsFor=()=>({start:0,
    return {ok:false,error:'This spacing would overlap or cross another ball. Choose smaller spacing or select more of the line.'};
  }
  return {ok:true,points:points.map((p,i)=>positions.has(i)?{...p,x:positions.get(i)}:p)};
+}
+
+// Convert two visually chosen consecutive positions to evenly spaced anchors.
+// Keep the editor's selected row Y and physical page extent; soft guidelines
+// intentionally impose no limits on the positions.
+export function visualSpacingAnchors(first,second,count){
+ if(!Number.isInteger(count)||count<1||count>5000)return {ok:false,error:'Choose a whole number of balls from 1 to 5,000.'};
+ if(!first||!num(first.x)||first.x<0||first.x>1||!num(first.y)||first.y<0||first.y>1)return {ok:false,error:'Select a first position on the PDF.'};
+ const gap=count===1?0:second&&first.page===second.page?Number((second.x-first.x).toFixed(12)):NaN;
+ if(!num(gap)||count>1&&gap<.001)return {ok:false,error:'Select the second position to the right on the same page.'};
+ const last=Number((first.x+gap*(count-1)).toFixed(12));
+ if(last>1+1e-10)return {ok:false,error:'This spacing would extend beyond the PDF page. Choose a closer second position.'};
+ return {ok:true,gap,last:Math.min(1,last),points:Array.from({length:count},(_,i)=>({page:first.page,y:first.y,x:Number((first.x+gap*i).toFixed(12))}))};
+}
+export function visualSpaceCursorGroup(points,indexes,first,second){
+ const ids=groupIndexes(points,indexes);
+ if(ids.length<2)return {ok:false,error:'Select at least two balls first.'};
+ if(ids.some(i=>!sameRow(points[i],points[ids[0]]))||first?.page!==points[ids[0]].page)return {ok:false,error:'Choose spacing on the same page as the selected row.'};
+ const anchors=visualSpacingAnchors({...first,y:points[ids[0]].y},second,ids.length);
+ if(!anchors.ok)return anchors;
+ const result=spaceCursorGroup(points,ids,anchors.gap*100,()=>({start:0,end:1}),first.x);
+ return result.ok?{...result,preview:anchors.points,gap:anchors.gap}:result;
+}
+// Unrestricted adjustment within the actual PDF. Dragging is a geometry-only
+// operation: it never silently reorders points or erases recorded timings.
+export function moveCursorGeometryOnly(points,index,geometry,keepHorizontal=false){
+ const original=points[index];
+ if(!original||!num(geometry.x)||!num(geometry.y))return {ok:false,error:'Choose a valid ball position.'};
+ const point={...original,x:Math.max(0,Math.min(1,geometry.x)),y:keepHorizontal?original.y:Math.max(0,Math.min(1,geometry.y))};
+ if(points.some((p,i)=>i!==index&&p.page===point.page&&Math.abs(p.y-point.y)<1e-8&&Math.abs(p.x-point.x)<GROUP_GAP))return {ok:false,error:'A point already exists there.'};
+ // On the same row, keep relative left-to-right sequence to avoid swapping
+ // the visual order of timed notes. Vertical corrections remain flexible.
+ if(sameRow(original,point)&&points.some((p,i)=>i!==index&&sameRow(p,point)&&((p.x<original.x&&p.x>=point.x)||(p.x>original.x&&p.x<=point.x))))return {ok:false,error:'This move would cross another ball on this row.'};
+ return {ok:true,index,points:points.map((p,i)=>i===index?point:p)};
 }

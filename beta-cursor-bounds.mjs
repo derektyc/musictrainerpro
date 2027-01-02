@@ -1,4 +1,5 @@
-// Editing-only bounds are normalized to each page, independent of zoom.
+// Editing-only reference guidelines are normalized to each page, independent of zoom.
+// Existing v1.8 saved boundary settings remain compatible and become soft guides.
 const EPS=1e-8,ROW_TOL=.008;
 const num=x=>typeof x==='number'&&Number.isFinite(x);
 export function boundaryPair(a,b){
@@ -40,7 +41,6 @@ export function changeBounds(config,operation,location,pair,points=[]){
   if(operation==='line'&&pair)next.rows.push({page:location.page,y:location.y,...pair});
  }else return {ok:false,error:'Unknown boundary change.'};
  const safe=normaliseBounds(next);
- if(boundsConflict(safe,points)>=0)return {ok:false,error:'Existing balls would be outside these boundaries. Widen the limits or reposition those balls first.'};
  return {ok:true,bounds:safe};
 }
 export function clampToBounds(bounds,point){

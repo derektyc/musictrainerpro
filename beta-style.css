@@ -559,9 +559,24 @@ input::placeholder,textarea::placeholder{color:#ae9aa7}
 
 #legacySync{margin:10px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px}#legacySync>summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--muted)}#legacySync[open]>summary{margin-bottom:8px}
 
-/* Editing-only normalized vertical limits. */
+/* Editing-only normalized vertical reference guidelines. */
 .pdf-cursor-boundary{position:absolute;width:0;pointer-events:none;z-index:4;border-left:2px solid #f9ba6b;transform:translateX(-50%);opacity:.86}
 .pdf-cursor-boundary.global,.pdf-cursor-boundary.preview{top:0;bottom:0;border-left-style:dashed}
 .pdf-cursor-boundary.preview{opacity:.55}
 .pdf-cursor-boundary.override{height:36px;transform:translate(-50%,-50%);border-left:3px solid #00bcd4;filter:drop-shadow(0 0 2px #1118)}
 #cursorBoundaryTools h4{margin:0 0 6px;font-size:13px}
+
+/* v1.9: Ghost dots show proposed visual spacing without mutating the draft. */
+.pdf-spacing-ghost{position:absolute;transform:translate(-50%,-50%);width:15px;height:15px;border:2px dashed #0e7490;border-radius:50%;background:#22d3ee60;box-shadow:0 0 0 2px #fff9;pointer-events:none;z-index:12}
+#cursorVisualSpacingTools h4{margin:0 0 6px;font-size:13px}
+/* Songbook controls remain docked outside the score in either player layout. */
+.songbook-tools{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:5px 10px;border-bottom:1px solid var(--line);flex:none}
+.songbook-tools[hidden],.songbook-tools [hidden]{display:none!important}
+.songbook-tools button,.songbook-tools select{font-size:12px;padding:4px 7px;min-height:28px}
+.songbook-tools select{width:auto;max-width:min(36ch,50vw);min-width:0}
+.songbook-tools button[aria-pressed=true]{color:var(--accent);border-color:var(--brand-border);background:var(--brand-active)}
+.songbook-map-rows{max-height:42vh;overflow:auto;display:grid;gap:7px}
+.songbook-map-row{border:1px solid var(--line);padding:7px;border-radius:8px}
+.songbook-map-row .actions{display:grid;grid-template-columns:minmax(90px,1fr) 70px 80px auto;gap:5px}
+.songbook-map-row .actions input{width:100%;min-width:0}
+.songbook-map-row select{max-width:100%;margin-top:4px}
