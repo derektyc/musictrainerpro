@@ -5,7 +5,10 @@ export function createCursorDraft(points=[]){return points.map(({time,page,x,y})
 export function pendingCursorIndex(points){return points.findIndex(p=>p.time===null)}
 export function cursorDraftProgress(points){const timed=points.filter(p=>num(p.time)).length;return {timed,total:points.length,pending:points.length-timed}}
 // Insert without sorting (or changing timestamps of) existing points.
-const sameRow=(a,b)=>a.page===b.page&&Math.abs(a.y-b.y)<1e-8;
+// Treat tiny vertical variations as the same score line, rather than
+// assigning a different numbered sequence to points a few pixels apart.
+const ROW_TOLERANCE=.008;
+const sameRow=(a,b)=>a.page===b.page&&Math.abs(a.y-b.y)<=ROW_TOLERANCE+1e-10;
 const comparePosition=(a,b)=>a.page-b.page||(sameRow(a,b)?a.x-b.x:a.y-b.y);
 export function insertCursorPoint(points,point){
  const index=points.findIndex(p=>comparePosition(p,point)>0);
@@ -120,7 +123,11 @@ function groupIndexes(points,indexes){
 }
 function groupRows(points,indexes){
  const selected=new Set(indexes),rows=new Map();
- points.forEach((p,i)=>{const key=p.page+':'+p.y.toFixed(8);if(!rows.has(key))rows.set(key,[]);rows.get(key).push({i,p})});
+ // Cluster by a row anchor, not exact floating-point Y. Do not chain
+ // neighboring clusters into progressively more distant rows.
+ const ordered=points.map((p,i)=>({i,p})).sort((a,b)=>a.p.page-b.p.page||a.p.y-b.p.y);
+ let anchor=null,group=null;
+ for(const item of ordered){if(!anchor||!sameRow(anchor,item.p)){anchor=item.p;group=[];rows.set(item.i,group)}group.push(item)}
  return [...rows.values()].filter(row=>row.some(({i})=>selected.has(i))).map(row=>row.sort((a,b)=>a.p.x-b.p.x||a.i-b.i));
 }
 export function moveCursorGroup(points,indexes,delta,boundsFor=()=>({start:0,end:1})){
@@ -183,10 +190,17 @@ export function moveCursorGeometryOnly(points,index,geometry,keepHorizontal=fals
  const original=points[index];
  if(!original||!num(geometry.x)||!num(geometry.y))return {ok:false,error:'Choose a valid ball position.'};
  const point={...original,x:Math.max(0,Math.min(1,geometry.x)),y:keepHorizontal?original.y:Math.max(0,Math.min(1,geometry.y))};
- if(points.some((p,i)=>i!==index&&p.page===point.page&&Math.abs(p.y-point.y)<1e-8&&Math.abs(p.x-point.x)<GROUP_GAP))return {ok:false,error:'A point already exists there.'};
+ if(points.some((p,i)=>i!==index&&sameRow(p,point)&&Math.abs(p.x-point.x)<GROUP_GAP))return {ok:false,error:'A point already exists there.'};
  // On the same row, keep relative left-to-right sequence to avoid swapping
  // the visual order of timed notes. Vertical corrections remain flexible.
- if(sameRow(original,point)&&points.some((p,i)=>i!==index&&sameRow(p,point)&&((p.x<original.x&&p.x>=point.x)||(p.x>original.x&&p.x<=point.x))))return {ok:false,error:'This move would cross another ball on this row.'};
+ if(points.some((p,i)=>{
+  if(i===index||!sameRow(p,point))return false;
+  // Preserve score order. Permit moving an already-inverted ball back
+  // towards its correct position, but do not create a new inversion.
+  const inverted=i<index?p.x>point.x:p.x<point.x;
+  const wasInverted=sameRow(p,original)&&(i<index?p.x>original.x:p.x<original.x);
+  return inverted&&!wasInverted;
+ }))return {ok:false,error:'This move would cross another numbered ball on this row.'};
  return {ok:true,index,points:points.map((p,i)=>i===index?point:p)};
 }
 
@@ -200,6 +214,14 @@ export function cursorDragGuideY(point,guides=[]){
 }
 // Groups can contain up to 5,000 beats, so check only adjacent points in
 // sorted rows rather than a quadratic pair scan on every pointer movement.
+function groupIntroducesInversion(before,after,ids){
+ const selected=new Set(ids);
+ return groupRows(after,ids).some(row=>row.some((b,i)=>{
+  if(!i)return false;const a=row[i-1];
+  if(a.i<b.i||(!selected.has(a.i)&&!selected.has(b.i)))return false;
+  return !sameRow(before[a.i],before[b.i])||before[a.i].x>before[b.i].x;
+ }));
+}
 function dragGroupOverlap(points,ids,onlyUnselected=false){
  const selected=new Set(ids);
  return groupRows(points,ids).some(row=>row.some((b,i)=>{
@@ -217,7 +239,7 @@ export function dragCursorGroup(points,indexes,deltaX,deltaY,guides=[],free=fals
   const aligned=points.map((p,i)=>selected.has(i)?{...p,y:cursorDragGuideY(p,guides)}:p);
   const result=moveCursorGroup(aligned,ids,deltaX);
   if(!result.ok)return result;
-  const overlap=dragGroupOverlap(result.points,ids);
+  const overlap=dragGroupOverlap(result.points,ids)||groupIntroducesInversion(points,result.points,ids);
   return overlap?{ok:false,error:'This move would overlap another ball.'}:{...result,deltaY:0};
  }
  let lowX=-Infinity,highX=Infinity,lowY=-Infinity,highY=Infinity;
@@ -227,7 +249,7 @@ export function dragCursorGroup(points,indexes,deltaX,deltaY,guides=[],free=fals
  // neighbor/crossing guard used by ordinary horizontal group dragging.
  if(Math.abs(dy)<1e-10){const r=moveCursorGroup(points,ids,dx);return r.ok?{...r,deltaY:0}:r}
  const moved=points.map((p,i)=>selected.has(i)?{...p,x:Number((p.x+dx).toFixed(12)),y:Number((p.y+dy).toFixed(12))}:p);
- if(dragGroupOverlap(moved,ids,true))return {ok:false,error:'This move would overlap another ball.'};
+ if(dragGroupOverlap(moved,ids,true)||groupIntroducesInversion(points,moved,ids))return {ok:false,error:'This move would overlap or cross another numbered ball.'};
  return {ok:true,delta:dx,deltaY:dy,points:moved};
 }
 export function dragCursorPoint(points,index,geometry,guides=[],free=false){
@@ -236,4 +258,20 @@ export function dragCursorPoint(points,index,geometry,guides=[],free=false){
  const y=cursorDragGuideY(original,guides);
  const aligned=y===original.y?points:points.map((p,i)=>i===index?{...p,y}:p);
  return moveCursorGeometryOnly(aligned,index,{...geometry,y},true);
+}
+
+// Repair a previously scrambled row only on an explicit request. Keep the
+// numbered sequence and its rhythm/time data; reassign existing positions in
+// left-to-right order. Refuse repeated visits or ambiguous noncontiguous rows.
+export function restoreCursorRowOrder(points,index){
+ const source=points[index];if(!source)return {ok:false,error:'Select a ball on the row first.'};
+ const ids=points.flatMap((p,i)=>sameRow(source,p)?[i]:[]);
+ if(ids.length<2)return {ok:false,error:'Select a row with at least two balls.'};
+ if(ids.at(-1)-ids[0]+1!==ids.length)return {ok:false,error:'This row has separate playback visits. Repair the original unique guide instead.'};
+ const ordered=ids.map(i=>points[i]).sort((a,b)=>a.x-b.x);
+ if(ordered.some((p,i)=>i&&p.x-ordered[i-1].x<GROUP_GAP))return {ok:false,error:'This row has overlapping or repeated positions. Resolve those first.'};
+ const moved=ids.filter((id,i)=>Math.abs(points[id].x-ordered[i].x)>1e-10||Math.abs(points[id].y-ordered[i].y)>1e-10).length;
+ if(!moved)return {ok:false,error:'This row is already in numerical order.'};
+ const positions=new Map(ids.map((id,i)=>[id,ordered[i]]));
+ return {ok:true,count:moved,points:points.map((p,i)=>positions.has(i)?{...p,x:positions.get(i).x,y:positions.get(i).y}:p)};
 }

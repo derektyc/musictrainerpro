@@ -343,3 +343,24 @@ assert(state.cursorRhythmNeedsGenerate&&$('cursorSave').disabled);
 vmctx.generateRhythmTiming();assert.equal(state.cursorDraft[1].time,.333333);assert(!$('cursorSave').disabled);
 assert.equal(state.cursorDraft[1].rhythmRest,true);
 console.log('PASS: app Swing control applies timing, preserves rest, requires generation, then enables save.');
+// Screenshot-like sequence: same staff y varies a fraction of a percent.
+// New points insert horizontally, drag does not cross tiny-Y neighbors,
+// and the explicit repair preserves the original timing/rhythm per number.
+const jitterRow=[{page:1,x:.1,y:.4,time:0,rhythmBeats:.5},{page:1,x:.3,y:.402,time:.25,rhythmBeats:1},{page:1,x:.5,y:.399,time:.75,rhythmRest:true}];
+let inserted=plan.planCursorPoint(jitterRow,{page:1,x:.4,y:.401});
+assert(inserted.ok);assert.equal(inserted.index,2);
+assert(!plan.dragCursorPoint(jitterRow,0,{page:1,x:.4,y:.4},[],false).ok);
+assert(!plan.dragCursorPoint(jitterRow,0,{page:1,x:.4,y:.403},[],true).ok);
+assert(plan.dragCursorPoint(jitterRow,0,{page:1,x:.2,y:.401},[],true).ok);
+const jitterGroup=plan.dragCursorGroup(jitterRow,[0,1],.5,0,[],false);
+assert(jitterGroup.ok);assert(jitterGroup.points[1].x<jitterRow[2].x);
+const scrambled=jitterRow.map((p,i)=>({...p,x:[.3,.1,.5][i]}));
+const corrected=plan.restoreCursorRowOrder(scrambled,0);
+assert(corrected.ok);assert.deepEqual(corrected.points.map(p=>p.x),[.1,.3,.5]);
+assert.deepEqual(corrected.points.map(({x,y,...p})=>p),scrambled.map(({x,y,...p})=>p));
+assert(!plan.restoreCursorRowOrder([...scrambled,{page:2,x:.1,y:.4,time:2},{...scrambled[0],time:3}],0).ok);
+Object.assign(state,{cursorDraft:structuredClone(scrambled),cursorRhythmConfig:null,cursorEdit:true,cursorPhase:'placement',cursorDirty:false,cursorRhythmNeedsGenerate:false,cursorSelected:0,cursorRepeatPick:null,cursorGuideStage:null,boundaryPick:null,visualSpacing:null});
+vmctx.repairSelectedRow();assert.deepEqual(state.cursorDraft.map(p=>p.x),[.1,.3,.5]);assert(state.cursorDirty);
+assert.deepEqual(state.cursorDraft.map(({x,y,...p})=>p),scrambled.map(({x,y,...p})=>p));
+assert(html.includes('id="cursorRepairRow"'));
+console.log('PASS: jittered same-row insertion, drag crossing prevention, and real row repair preserves identities and times.');
