@@ -544,11 +544,11 @@ input::placeholder,textarea::placeholder{color:#ae9aa7}
 }
 
 /* Audio-clock rhythm ball: short, translucent local trail. */
-.pdf-cursor-trail{position:absolute;width:13px;height:13px;border-radius:50%;background:#facc15;z-index:3;pointer-events:none;transform-origin:center;will-change:transform,opacity}
-@media(prefers-reduced-motion:reduce){.pdf-cursor-trail{display:none!important}}
+.pdf-cursor-trail-line{position:absolute;background:#F9BA6B;z-index:3;pointer-events:none;transform-origin:0 50%;border-radius:1px;will-change:transform,opacity}
+@media(prefers-reduced-motion:reduce){.pdf-cursor-trail-line{display:none!important}}
 
 .pdf-playback-cursor{background:#F9BA6B;border:2px solid #231821;box-shadow:0 0 0 1px #F9BA6B88;z-index:5}
-.pdf-cursor-trail{background:#F9BA6B}
+
 
 .cursor-repeat-tools{border-top:1px solid var(--line);padding:8px 0;margin-top:6px}.cursor-repeat-tools label{margin:0;max-width:90px;font-size:11px}.cursor-repeat-tools input{padding:4px;width:100%}.pdf-rhythm-notation.repeat-beat{outline:2px solid #facc15;outline-offset:2px;border-radius:4px}
 
@@ -580,3 +580,24 @@ input::placeholder,textarea::placeholder{color:#ae9aa7}
 .songbook-map-row .actions{display:grid;grid-template-columns:minmax(90px,1fr) 70px 80px auto;gap:5px}
 .songbook-map-row .actions input{width:100%;min-width:0}
 .songbook-map-row select{max-width:100%;margin-top:4px}
+
+/* Compact Rhythm & Scroll sync workflow (v1.10). */
+#syncSide .panelhead h2{font-size:15px;line-height:1.3}
+#syncSide .panel{padding:11px}
+#syncSide #syncInfo{margin:5px 0 8px;padding:6px 8px;font-size:11px;line-height:1.4}
+#syncSide .cursor-panel{border:0;margin:0;padding:0}
+#syncSide .cursor-panel h3{font-size:13px}
+#syncSide .cursor-panel .actions{gap:5px;margin:5px 0;flex-wrap:wrap}
+#syncSide .cursor-panel .actions button{font-size:12px;padding:6px 9px;line-height:1.3}
+#syncSide .cursor-panel p.tiny{font-size:11px;line-height:1.35;margin:5px 0}
+#syncSide .cursor-step-tabs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px}
+#syncSide .cursor-step-tabs button{min-width:0;padding:7px 4px;white-space:normal}
+#syncSide .cursor-line-tools,#syncSide .cursor-rhythm-tools{padding:7px;margin:6px 0;border-radius:7px}
+#syncSide .sync-disclosure{margin:6px 0;padding:0;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+#syncSide .sync-disclosure>summary{cursor:pointer;padding:7px 9px;font-size:12px;font-weight:600;color:var(--ink);white-space:normal}
+#syncSide .sync-disclosure[open]>summary{border-bottom:1px solid var(--line)}
+#syncSide .sync-disclosure-body{padding:7px}
+#syncSide .sync-disclosure .cursor-spacing{margin:0;padding:7px;border:0}
+#syncSide .cursor-reset-actions{border-top:1px solid var(--line);padding-top:5px}
+#syncSide #legacySync{margin:8px 0 0;padding-top:5px;border-top:1px solid var(--line)}
+#syncSide #legacySync>summary{font-size:12px;color:var(--muted)}

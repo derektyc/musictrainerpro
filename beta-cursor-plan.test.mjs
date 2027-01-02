@@ -284,8 +284,9 @@ vmctx.cancelVisualSpacing();assert.deepEqual(state.cursorDraft,beforeVisual);ass
 vmctx.startVisualSpacing('new');vmctx.addCursorPoint({clientX:100,clientY:700},1);vmctx.addCursorPoint({clientX:300,clientY:710},1);vmctx.confirmVisualSpacing();
 assert.deepEqual(state.cursorDraft.filter(p=>p.y===.7).map(p=>p.x),[.1,.3,.5,.7]);
 assert.deepEqual(state.cursorDraft.filter(p=>p.y!==.7),beforeVisual);
-// Count-first mode needs no guide anchors at all.
-vmctx.prepareVisualNewLine();$('cursorGuideCount').value='3';vmctx.startVisualSpacing('new');
+// The one line-guide workflow supports visual spacing; remove standalone button.
+assert(!html.includes('Place balls by spacing'));assert(!src.includes('prepareVisualNewLine'));
+vmctx.startCursorGuide();vmctx.addCursorPoint({clientX:150,clientY:800},2);vmctx.addCursorPoint({clientX:750,clientY:800},2);$('cursorGuideCount').value='3';vmctx.startVisualSpacing('new');
 vmctx.addCursorPoint({clientX:200,clientY:800},2);vmctx.addCursorPoint({clientX:400,clientY:810},2);vmctx.confirmVisualSpacing();
 assert.deepEqual(state.cursorDraft.filter(p=>p.page===2&&p.y===.8).map(p=>p.x),[.2,.4,.6]);
 
