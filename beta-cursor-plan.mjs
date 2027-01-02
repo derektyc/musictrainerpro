@@ -107,7 +107,7 @@ export function pasteCursorLine(points,clipboard,start,end,repeats=[],minWidth=.
  const added=clipboard.beats.map(b=>({time:null,page:guide.page,x:Number((guide.start+b.fraction*(guide.end-guide.start)).toFixed(12)),y:guide.y,rhythmBeats:b.rhythmBeats,rhythmRest:b.rhythmRest,rhythmTempo:null}));
  const at=points.findIndex(p=>comparePosition(p,added[0])>0),index=at<0?points.length:at;
  if(repeats.some(r=>index>r.first&&index<=r.last))return fail('That line is inside a repeat range. Remove the repeat first, then paste the line.');
- const shifted=repeats.map(r=>index<=r.first?{...r,first:r.first+added.length,last:r.last+added.length}:{...r});
+ const shifted=repeats.map(r=>index<=r.first?{...r,first:r.first+added.length,last:r.last+added.length,...('firstEnding' in r?{firstEnding:r.firstEnding+added.length,secondEnding:r.secondEnding+added.length}:{})}:{...r});
  return {ok:true,points:[...points.slice(0,index),...added,...points.slice(index)],index,guide:{...guide,explicit:true},repeats:shifted,count:added.length};
 }
 
@@ -188,4 +188,52 @@ export function moveCursorGeometryOnly(points,index,geometry,keepHorizontal=fals
  // the visual order of timed notes. Vertical corrections remain flexible.
  if(sameRow(original,point)&&points.some((p,i)=>i!==index&&sameRow(p,point)&&((p.x<original.x&&p.x>=point.x)||(p.x>original.x&&p.x<=point.x))))return {ok:false,error:'This move would cross another ball on this row.'};
  return {ok:true,index,points:points.map((p,i)=>i===index?point:p)};
+}
+
+// Each ball is associated by geometry with its own nearby explicit staff guide.
+// Old mappings and deliberately free-positioned points with no associated guide
+// remain locked to their existing height; they are not pulled to another row.
+export function cursorDragGuideY(point,guides=[]){
+ const guide=guides.filter(g=>g.explicit&&g.page===point.page&&num(g.y)&&g.y>=0&&g.y<=1&&Math.abs(g.y-point.y)<=.008)
+  .sort((a,b)=>Math.abs(a.y-point.y)-Math.abs(b.y-point.y))[0];
+ return guide?.y??point.y;
+}
+// Groups can contain up to 5,000 beats, so check only adjacent points in
+// sorted rows rather than a quadratic pair scan on every pointer movement.
+function dragGroupOverlap(points,ids,onlyUnselected=false){
+ const selected=new Set(ids);
+ return groupRows(points,ids).some(row=>row.some((b,i)=>{
+  if(!i)return false;const a=row[i-1],aSelected=selected.has(a.i),bSelected=selected.has(b.i);
+  return (onlyUnselected?aSelected!==bSelected:aSelected||bSelected)&&b.p.x-a.p.x<GROUP_GAP-1e-10;
+ }));
+}
+// Lock a selection's balls to their respective staff lines, or allow an
+// Alt-held group to translate in both axes as one unit. Page-edge clamping
+// preserves relative spacing; no geometry movement changes timestamps/order.
+export function dragCursorGroup(points,indexes,deltaX,deltaY,guides=[],free=false){
+ const ids=groupIndexes(points,indexes),selected=new Set(ids);
+ if(ids.length<2||!num(deltaX)||!num(deltaY))return {ok:false,error:'Select at least two balls to move.'};
+ if(!free){
+  const aligned=points.map((p,i)=>selected.has(i)?{...p,y:cursorDragGuideY(p,guides)}:p);
+  const result=moveCursorGroup(aligned,ids,deltaX);
+  if(!result.ok)return result;
+  const overlap=dragGroupOverlap(result.points,ids);
+  return overlap?{ok:false,error:'This move would overlap another ball.'}:{...result,deltaY:0};
+ }
+ let lowX=-Infinity,highX=Infinity,lowY=-Infinity,highY=Infinity;
+ for(const i of ids){const p=points[i];lowX=Math.max(lowX,-p.x);highX=Math.min(highX,1-p.x);lowY=Math.max(lowY,-p.y);highY=Math.min(highY,1-p.y)}
+ const dx=Math.min(highX,Math.max(lowX,deltaX)),dy=Math.min(highY,Math.max(lowY,deltaY));
+ // With no actual vertical movement, preserve the existing same-line
+ // neighbor/crossing guard used by ordinary horizontal group dragging.
+ if(Math.abs(dy)<1e-10){const r=moveCursorGroup(points,ids,dx);return r.ok?{...r,deltaY:0}:r}
+ const moved=points.map((p,i)=>selected.has(i)?{...p,x:Number((p.x+dx).toFixed(12)),y:Number((p.y+dy).toFixed(12))}:p);
+ if(dragGroupOverlap(moved,ids,true))return {ok:false,error:'This move would overlap another ball.'};
+ return {ok:true,delta:dx,deltaY:dy,points:moved};
+}
+export function dragCursorPoint(points,index,geometry,guides=[],free=false){
+ const original=points[index];if(!original)return {ok:false,error:'Select a point first.'};
+ if(free)return moveCursorGeometryOnly(points,index,geometry);
+ const y=cursorDragGuideY(original,guides);
+ const aligned=y===original.y?points:points.map((p,i)=>i===index?{...p,y}:p);
+ return moveCursorGeometryOnly(aligned,index,{...geometry,y},true);
 }

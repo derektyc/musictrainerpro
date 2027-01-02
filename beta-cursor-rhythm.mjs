@@ -4,16 +4,65 @@
 export const RHYTHM_VALUES=[
  [4,'Whole (4 beats)'],[3,'Dotted half (3)'],[2,'Half (2)'],[1.5,'Dotted quarter (1½)'],[1,'Quarter (1)'],[.75,'Dotted eighth (¾)'],[2/3,'Quarter triplet (⅔)'],[.5,'Eighth (½)'],[1/3,'Eighth triplet (⅓)'],[.375,'Dotted 16th (⅜)'],[.25,'16th (¼)'],[1/6,'16th triplet (⅙)'],[.125,'32nd (⅛)']
 ];
+// Alternate endings play one main + first-ending pass, then the main again
+// followed by the second ending. The second ending naturally continues into
+// the following score; its first beat is the final selected anchor.
+export const isAlternateRepeat=r=>r?.firstEnding!=null||r?.secondEnding!=null;
 export function repeatOrder(count,repeats=[]){
- if(!Array.isArray(repeats)||repeats.length>100)return null;
+ if(!Number.isInteger(count)||count<0||count>5000||!Array.isArray(repeats)||repeats.length>100)return null;
  let last=-1,order=[];
  for(const r of repeats){
   if(!r||!Number.isInteger(r.first)||!Number.isInteger(r.last)||!Number.isInteger(r.plays)||r.first<=last||r.first<0||r.last<r.first||r.last>=count||r.plays<2||r.plays>16)return null;
+  if(isAlternateRepeat(r)&&(!Number.isInteger(r.firstEnding)||!Number.isInteger(r.secondEnding)||r.firstEnding<=r.first||r.secondEnding<=r.firstEnding||r.secondEnding!==r.last||r.plays!==2))return null;
   last=r.last;
  }
  const byStart=new Map(repeats.map(r=>[r.first,r]));
- for(let i=0;i<count;i++){const range=byStart.get(i);if(!range)order.push(i);else{for(let pass=0;pass<range.plays;pass++)for(let j=i;j<=range.last;j++)order.push(j);i=range.last}if(order.length>5000)return null}
+ for(let i=0;i<count;i++){
+  const range=byStart.get(i);
+  if(!range)order.push(i);
+  else if(isAlternateRepeat(range)){
+   for(let j=i;j<range.secondEnding;j++)order.push(j);
+   for(let j=i;j<range.firstEnding;j++)order.push(j);
+   order.push(range.secondEnding);i=range.last;
+  }else{for(let pass=0;pass<range.plays;pass++)for(let j=i;j<=range.last;j++)order.push(j);i=range.last}
+  if(order.length>5000)return null;
+ }
  return order;
+}
+function effectiveRhythmTempos(points,bpm,repeats=[]){
+ const secondByIndex=new Map(repeats.filter(isAlternateRepeat).map(r=>[r.secondEnding,r]));
+ const tempos=[];let tempo=bpm;
+ for(let i=0;i<points.length;i++){
+  const alt=secondByIndex.get(i);
+  // Second ending inherits the end of the replayed main, not a tempo change
+  // that happened only in the first ending.
+  if(alt)tempo=tempos[alt.firstEnding-1];
+  if(points[i].rhythmTempo!=null)tempo=points[i].rhythmTempo;
+  tempos.push(tempo);
+ }
+ return tempos;
+}
+// Flatten only alternate jumps for the existing shared server schema. Ordinary
+// repeats remain compressed, with their indices shifted to the new source list.
+function projectRepeatStructure(count,repeats=[]){
+ if(!repeatOrder(count,repeats))return null;
+ const byStart=new Map(repeats.map(r=>[r.first,r])),indices=[],regular=[],restart=new Set();
+ for(let i=0;i<count;i++){
+  const r=byStart.get(i);
+  if(!r){indices.push(i);continue}
+  if(isAlternateRepeat(r)){
+   for(let j=i;j<r.secondEnding;j++)indices.push(j);
+   restart.add(indices.length);
+   for(let j=i;j<r.firstEnding;j++)indices.push(j);
+   indices.push(r.secondEnding);
+  }else{
+   const first=indices.length;
+   for(let j=i;j<=r.last;j++)indices.push(j);
+   regular.push({first,last:indices.length-1,plays:r.plays});
+  }
+  i=r.last;
+ }
+ return {indices,regular,restart};
 }
 export function calculateRhythmTimes(points,{bpm,start,duration,defaultBeats=1,repeats=[]}){
  const invalid=error=>({ok:false,error});
@@ -22,11 +71,11 @@ export function calculateRhythmTimes(points,{bpm,start,duration,defaultBeats=1,r
  if(!Number.isFinite(start)||start<0||start>duration)return invalid('First beat must be within the audio duration.');
  if(!Number.isFinite(defaultBeats)||defaultBeats<=0||defaultBeats>64)return invalid('Choose a positive default duration.');
  const order=repeatOrder(points.length,repeats);if(!order)return invalid('Repeat ranges must not overlap, and the expanded guide is limited to 5,000 points.');
- let tempo=bpm,clock=start,beats=0,last=-Infinity;const mapped=[],playbackPoints=[],lengths=[];
+ let clock=start,beats=0,last=-Infinity;const mapped=[],playbackPoints=[],lengths=[],tempos=effectiveRhythmTempos(points,bpm,repeats);
  for(let i=0;i<points.length;i++){
   const point=points[i],length=point.rhythmBeats??defaultBeats;
   if(!Number.isFinite(length)||length<1/64||length>64)return invalid('Invalid duration at point #'+(i+1)+'.');
-  if(point.rhythmTempo!=null){tempo=point.rhythmTempo;if(!Number.isFinite(tempo)||tempo<20||tempo>400)return invalid('Invalid tempo at point #'+(i+1)+'.')}
+  const tempo=tempos[i];if(!Number.isFinite(tempo)||tempo<20||tempo>400)return invalid('Invalid tempo at point #'+(i+1)+'.');
   lengths.push({seconds:60/tempo*length,beats:length});
  }
  for(const i of order){
@@ -79,11 +128,39 @@ export function rhythmNotation(beats,rest=false){
  return {label:val[1]+(rest?' rest':' note'),svg:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 34" fill="currentColor" aria-hidden="true">'+body+'</svg>'};
 }
 const allowedBeat=b=>RHYTHM_VALUES.some(([v])=>v===b);
+function projectedRhythmPlan(points,cfg){
+ const projection=projectRepeatStructure(points.length,cfg.repeats??[]);if(!projection)return null;
+ const tempos=effectiveRhythmTempos(points,cfg.bpm,cfg.repeats??[]);
+ const values=projection.indices.map((i,j)=>{
+  const p=points[i],tempo=projection.restart.has(j)?tempos[i]:p.rhythmTempo??null;
+  return [p.rhythmBeats??null,p.rhythmRest?1:0,tempo];
+ });
+ return {bpm:cfg.bpm,start:cfg.start,defaultBeats:cfg.defaultBeats,values,...(projection.regular.length?{repeats:projection.regular}:{})};
+}
 export function rhythmPlan(points,cfg){
  if(!cfg||!points.length)return null;
- const plan={bpm:cfg.bpm,start:cfg.start,defaultBeats:cfg.defaultBeats,values:points.map(p=>[p.rhythmBeats??null,p.rhythmRest?1:0,p.rhythmTempo??null]),...(cfg.repeats?.length?{repeats:cfg.repeats.map(r=>({...r}))}:{})};
+ const plan=projectedRhythmPlan(points,cfg);if(!plan)return null;
  const generated=calculateRhythmTimes(points,{...cfg,duration:Infinity});
  return generated.ok&&restoreRhythmPlan(plan,generated.playbackPoints)&&generated.points.every((p,i)=>Math.abs(p.time-points[i].time)<=.00002)?plan:null;
+}
+// No guessing from duplicated geometry. Restore unique editor points ONLY
+// using a sidecar previously saved with this exact shared playback mapping.
+export function restoreAlternateRhythmPlan(plan,points,restored,repeats){
+ if(!restored||!Array.isArray(repeats)||!repeats.some(isAlternateRepeat))return null;
+ const skipped=repeats.filter(isAlternateRepeat).reduce((sum,r)=>sum+r.firstEnding-r.first,0);
+ const count=restored.draft.length-skipped,projection=projectRepeatStructure(count,repeats);
+ if(!projection||projection.indices.length!==restored.draft.length)return null;
+ const draft=[];
+ for(let j=0;j<projection.indices.length;j++){
+  const i=projection.indices[j],p=restored.draft[j];
+  if(!draft[i])draft[i]={...p};
+  else if(p.page!==draft[i].page||p.x!==draft[i].x||p.y!==draft[i].y||p.rhythmBeats!==draft[i].rhythmBeats||p.rhythmRest!==draft[i].rhythmRest)return null;
+ }
+ const cfg={...restored.cfg,repeats:repeats.map(r=>({...r}))};
+ const candidate=projectedRhythmPlan(draft,cfg);if(JSON.stringify(candidate)!==JSON.stringify(plan))return null;
+ const generated=calculateRhythmTimes(draft,{...cfg,duration:Infinity});
+ if(!generated.ok||generated.playbackPoints.length!==points.length||generated.playbackPoints.some((p,i)=>p.page!==points[i].page||p.x!==points[i].x||p.y!==points[i].y||Math.abs(p.time-points[i].time)>.00002))return null;
+ return {cfg,draft};
 }
 export function restoreRhythmPlan(plan,points){
  if(!plan||!Array.isArray(plan.values)||!points.length||!allowedBeat(plan.defaultBeats))return null;

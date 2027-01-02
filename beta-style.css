@@ -601,3 +601,6 @@ input::placeholder,textarea::placeholder{color:#ae9aa7}
 #syncSide .cursor-reset-actions{border-top:1px solid var(--line);padding-top:5px}
 #syncSide #legacySync{margin:8px 0 0;padding-top:5px;border-top:1px solid var(--line)}
 #syncSide #legacySync>summary{font-size:12px;color:var(--muted)}
+
+/* Distinct first/second-ending anchors during Rhythm Guide editing. */
+.pdf-rhythm-notation.first-ending{outline:2px solid #f59e0b;outline-offset:2px;border-radius:4px}.pdf-rhythm-notation.second-ending{outline:2px solid #22d3ee;outline-offset:2px;border-radius:4px}

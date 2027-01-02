@@ -1,10 +1,11 @@
+import * as volta from './beta-volta-metadata.mjs';
 import * as meter from './beta-score-meter.mjs';
 import * as bounds from './beta-cursor-bounds.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import * as plan from './beta-cursor-plan.mjs';
-import {RHYTHM_VALUES,calculateRhythmTimes,rhythmNotation,rhythmPlan,restoreRhythmPlan,shiftRhythmPlan,fitRhythmTempo} from './beta-cursor-rhythm.mjs';
+import {RHYTHM_VALUES,calculateRhythmTimes,rhythmNotation,rhythmPlan,restoreRhythmPlan,shiftRhythmPlan,fitRhythmTempo,repeatOrder,isAlternateRepeat} from './beta-cursor-rhythm.mjs';
 import {cursorPoseAt,cursorTrailAt} from './beta-cursor-animation.mjs';
 const {createCursorDraft,planCursorPoint,setCursorDraftTime,moveCursorDraftPoint,validateCursorDraft}=plan;
 const saved=[{time:1,page:1,x:.2,y:.4},{time:3,page:1,x:.5,y:.4}];
@@ -31,7 +32,7 @@ const state={role:'director',view:'player',doc:{numPages:2},track:{id:'audio'},p
 const node=(tag,text,cls)=>Object.assign(new E(),{textContent:text,cls});
 const btn=(label,onclick)=>Object.assign(new E(),{textContent:label,onclick});
 const boundsStorage=new Map();const localStorage={getItem:k=>boundsStorage.get(k)||null,setItem:(k,v)=>boundsStorage.set(k,v),removeItem:k=>boundsStorage.delete(k)};
-const vmctx=vm.createContext({...plan,...bounds,...meter,localStorage,RHYTHM_VALUES,calculateRhythmTimes,rhythmNotation,rhythmPlan,restoreRhythmPlan,shiftRhythmPlan,fitRhythmTempo,cursorPoseAt,cursorTrailAt,state,$,document,audioEl,score:new E(),node,btn,field:()=>new E(),text:(id,t)=>$(id).textContent=t,canPlay:()=>true,position:()=>audioEl.currentTime,duration:()=>20,clamp:(v,a,b)=>Math.max(a,Math.min(b,v)),prefs:{cursor:true},cancelCount(){},cancelJump(){},syncToTime(){sync++},renderCursorStartMarker(){},renderTimelineMarkers(){},updateControls(){},updateLoopUI(){},toast:m=>toasts.push(m),setDrawMode(){},confirm:()=>true,seekTo(){},handleMarkerKey:()=>false,markerDigits:'',clearMarkerDigits(){},isInkUndoShortcut:()=>false,inkUndoHold:{stop(){}}});
+const vmctx=vm.createContext({...plan,...bounds,...meter,...volta,localStorage,RHYTHM_VALUES,calculateRhythmTimes,rhythmNotation,rhythmPlan,restoreRhythmPlan,shiftRhythmPlan,fitRhythmTempo,repeatOrder,isAlternateRepeat,cursorPoseAt,cursorTrailAt,state,$,document,audioEl,score:new E(),node,btn,field:()=>new E(),text:(id,t)=>$(id).textContent=t,canPlay:()=>true,position:()=>audioEl.currentTime,duration:()=>20,clamp:(v,a,b)=>Math.max(a,Math.min(b,v)),prefs:{cursor:true},cancelCount(){},cancelJump(){},syncToTime(){sync++},renderCursorStartMarker(){},renderTimelineMarkers(){},updateControls(){},updateLoopUI(){},toast:m=>toasts.push(m),setDrawMode(){},confirm:()=>true,seekTo(){},handleMarkerKey:()=>false,markerDigits:'',clearMarkerDigits(){},isInkUndoShortcut:()=>false,inkUndoHold:{stop(){}}});
 vm.runInContext(src.slice(src.indexOf('let lineCursorElement'),src.indexOf('async function saveCursorPoints')),vmctx);
 vm.runInContext(src.slice(src.indexOf("document.addEventListener('keydown',e=>{"),src.indexOf("window.addEventListener('beforeunload'")),vmctx);
 vmctx.toggleCursorEdit();assert.deepEqual(state.cursorDraft,saved);assert(!state.cursorDirty&&state.cursorEdit&&audioEl.paused&&!state.auto);
@@ -241,7 +242,7 @@ state.role='student';const unchanged=structuredClone(state.cursorDraft);vmctx.ap
 console.log('PASS: group selection and drag preserve spacing, timing, notes/rests, row and existing markers; page and neighboring beat bounds, spacing adjustment, mode reset, director-only.');
 
 // v1.9: soft global and row guidelines, unrestricted placement, visual
-// count/group preview, nonmutating cancel, same-page checks and Shift drag.
+// count/group preview, nonmutating cancel, same-page checks and drag alignment.
 vm.runInContext('cursorSuppressClickUntil=0',vmctx);
 Object.assign(state,{role:'director',cursorEdit:true,cursorPhase:'placement',cursorDraft:[],cursorTimedDraft:[],cursorDirty:false,cursorRhythmConfig:null,cursorRhythmNeedsGenerate:false,cursorSelected:-1,cursorGuides:[],cursorAlignment:null,cursorGuideStage:null,cursorGuideCountPending:null,cursorBounds:bounds.normaliseBounds(null),boundaryPick:null,markerEdit:false,dirty:false,savingSync:false});
 vmctx.clearPlacementSelection();
@@ -301,10 +302,44 @@ assert.deepEqual(geometryOnly(state.cursorDraft),geometryOnly(beforeVisual));
 vmctx.deselectPlacement();vmctx.selectPlacementPoint(2,{});
 const movedDot=state.pages.get(1).div.children.find(x=>x.dataset.point==='3'),dragListeners={};
 movedDot.addEventListener=(k,f)=>dragListeners[k]=f;movedDot.removeEventListener=(k)=>delete dragListeners[k];movedDot.setPointerCapture=()=>{};
-vmctx.dragCursorDot(movedDot,{button:0,clientX:400,clientY:400,pointerId:7,shiftKey:true,preventDefault(){},stopPropagation(){}},2);
-dragListeners.pointermove({clientX:430,clientY:450,shiftKey:true});dragListeners.pointerup({stopPropagation(){}});
+vmctx.dragCursorDot(movedDot,{button:0,clientX:400,clientY:400,pointerId:7,preventDefault(){},stopPropagation(){}},2);
+dragListeners.pointermove({clientX:430,clientY:450,altKey:false});dragListeners.pointerup({stopPropagation(){}});
 assert.equal(state.cursorDraft[2].x,.43);assert.equal(state.cursorDraft[2].y,.4);assert.equal(state.cursorDraft[2].time,groupSource[2].time);
+// v1.11: default guideline lock, explicit Alt override, each group row
+// stays on its own guideline. Synthetic pointer handlers use actual app code.
+const dragAt=(index,start,finish,opts={})=>{
+ const point=state.cursorDraft[index],d=state.pages.get(point.page).div.children.find(e=>e.dataset.point===String(index+1)),calls={};
+ d.addEventListener=(k,f)=>calls[k]=f;d.removeEventListener=k=>delete calls[k];d.setPointerCapture=()=>{};
+ vmctx.dragCursorDot(d,{button:0,clientX:start[0],clientY:start[1],pointerId:9,preventDefault(){},stopPropagation(){},...opts},index);
+ calls.pointermove({clientX:finish[0],clientY:finish[1],altKey:!!opts.altKey});calls.pointerup({stopPropagation(){}});
+};
+dragAt(2,[430,400],[440,480],{altKey:true});assert.equal(state.cursorDraft[2].x,.44);assert.equal(state.cursorDraft[2].y,.48);assert.equal(state.cursorDraft[2].time,groupSource[2].time);
+dragAt(2,[440,480],[450,700]);assert.equal(state.cursorDraft[2].y,.48); // no nearby guide: lock to current height instead of jumping rows
+const multiRows=[{page:1,x:.2,y:.2,time:0,rhythmBeats:1},{page:1,x:.4,y:.201,time:1,rhythmRest:true},{page:1,x:.25,y:.65,time:2,rhythmBeats:.5},{page:2,x:.7,y:.8,time:3,rhythmTempo:100}];
+const guides=[{page:1,y:.2,start:.1,end:.7,explicit:true},{page:1,y:.65,start:.1,end:.8,explicit:true},{page:2,y:.8,start:.2,end:.9,explicit:true}];
+Object.assign(state,{cursorDraft:structuredClone(multiRows),cursorGuides:guides,cursorRhythmNeedsGenerate:false,cursorRhythmConfig:null,cursorDirty:false,cursorGuideCountPending:null});
+vmctx.deselectPlacement();for(const i of [0,1,2,3])vmctx.selectPlacementPoint(i,{ctrlKey:true});
+dragAt(0,[200,200],[250,400]);
+assert.deepEqual(state.cursorDraft.map(p=>p.x),[.25,.45,.3,.75]);assert.deepEqual(state.cursorDraft.map(p=>p.y),[.2,.2,.65,.8]);
+assert.deepEqual(state.cursorDraft.map(({x,y,...r})=>r),multiRows.map(({x,y,...r})=>r));
+assert.match($('cursorGroupStatus').textContent,/4 selected/);
+dragAt(0,[250,200],[250,310],{altKey:true}); // pure vertical multi drag must commit
+assert.deepEqual(state.cursorDraft.map(p=>p.y),[.31,.31,.76,.91]);assert.deepEqual(state.cursorDraft.map(p=>p.x),[.25,.45,.3,.75]);
+assert.deepEqual(state.cursorDraft.map(({x,y,...r})=>r),multiRows.map(({x,y,...r})=>r));
+const edge=plan.dragCursorGroup(multiRows,[0,2,3],9,9,guides,true);assert(edge.ok);assert.deepEqual(edge.points.filter((p,i)=>i!==1).map(p=>p.y),[.4,.85,1]);assert.equal(edge.points[3].x,1);
+const blocked=plan.dragCursorGroup([{page:1,x:.2,y:.2},{page:1,x:.4,y:.2},{page:1,x:.3,y:.4}],[0,1],.1,.2,[],true);
+assert(!blocked.ok);
 vmctx.setCursorPass('rhythm');assert($('cursorBoundaryTools').hidden);assert($('cursorVisualSpacingTools').hidden);
 assert(!state.pages.get(1).div.children.some(e=>e.cls?.startsWith('pdf-cursor-boundary')||e.cls==='pdf-spacing-ghost'));
 assert.deepEqual(state.markers,markers);
-console.log('PASS: soft global/row reference lines, outside placement and repeat spacing, visual count/group preview, cancel, physical page limits, wrong-page rejection, Shift drag and preserved timing.');
+console.log('PASS: soft global/row reference lines, outside placement and repeat spacing, visual count/group preview, cancel, physical page limits, wrong-page rejection, default drag lock, Alt/free group translation and preserved timing.');
+// Swing UI uses the same draft/generate/save path as normal notation.
+const {applySwingFeel}=await import('./beta-swing.mjs');
+vmctx.applySwingFeel=applySwingFeel;
+Object.assign(state,{cursorDraft:[{page:1,x:.2,y:.2,time:0,rhythmBeats:.5},{page:1,x:.4,y:.2,time:.25,rhythmBeats:.5,rhythmRest:true}],cursorRhythmConfig:{bpm:120,start:0,defaultBeats:1},cursorEdit:true,cursorPhase:'rhythm',cursorDirty:false,cursorRhythmNeedsGenerate:false,cursorRepeatPick:null});
+$('cursorSwingFeel').value='swing';vmctx.changeSwingFeel(false);
+assert.deepEqual(state.cursorDraft.map(p=>p.rhythmBeats),[2/3,1/3]);
+assert(state.cursorRhythmNeedsGenerate&&$('cursorSave').disabled);
+vmctx.generateRhythmTiming();assert.equal(state.cursorDraft[1].time,.333333);assert(!$('cursorSave').disabled);
+assert.equal(state.cursorDraft[1].rhythmRest,true);
+console.log('PASS: app Swing control applies timing, preserves rest, requires generation, then enables save.');
