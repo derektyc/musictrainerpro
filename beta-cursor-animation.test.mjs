@@ -23,7 +23,9 @@ for(const rate of [.5,1,1.5]){
  assert(Math.abs(midpoint.x-.275)<1e-7);assert(midpoint.lift>20);
  assert.deepEqual(cursorPoseAt(points,2,rate),resting(points[1]));
 }
-const trail=cursorTrailAt(points,1.8);assert(trail.length>1&&trail.length<=4);assert(trail[0].opacity>trail.at(-1).opacity);
+const trail=cursorTrailAt(points,1.8);assert(trail.length>1&&trail.length<=18);assert(trail[0].opacity>trail.at(-1).opacity);
+const longer=cursorTrailAt([{time:0,page:1,x:.1,y:.3},{time:.5,page:1,x:.3,y:.3},{time:1,page:1,x:.5,y:.3},{time:1.5,page:1,x:.7,y:.3}],1.3,1,-Infinity,120);
+assert(longer.length>4,'sustained trace shows previous hops');assert(longer.some(p=>p.x<.3),'trace extends across the preceding two beats');assert(longer.at(-1).opacity<longer[0].opacity);
 assert.equal(cursorTrailAt(points,1.1).length,0);assert.equal(cursorTrailAt(points,3).length,0);assert.equal(cursorTrailAt(points,1.8,1,1.8).length,0);
 const source=fs.readFileSync(new URL('./beta-app.mjs',import.meta.url),'utf8');
 let removed=0,reduced=false;
@@ -49,6 +51,9 @@ reduced=false;audioEl.paused=true;update(1.77);assert.match(dot.style.left,/20%/
 audioEl.paused=false;state.cursorEdit=true;state.cursorPhase='timing';state.cursorTimedDraft=points;update(1.77);assert.match(dot.style.left,/20%/);
 state.cursorEdit=false;state.scrubbing=true;update(1.77);assert.match(dot.style.left,/20%/);
 state.scrubbing=false;audioEl.playbackRate=1.5;update(1.655);assert.match(dot.style.left,/27.5%/);
+state.drawMode=true;update(1.7);assert(dot.isConnected,'Rhythm Guide remains visible with Draw active');
+state.inkGesture={page:1};update(1.74);assert(dot.isConnected,'Guide remains visible during a pen stroke');
+state.inkGesture=null;state.drawMode=false;
 prefs.cursor=false;update(4);assert.equal(page1.children.length+page2.children.length,0);assert(removed>=1);
 assert.equal(state.cursorPoints,points);
 assert(source.includes("audioEl.addEventListener('seeking',resetCursorHop)"));assert(source.includes('else if(!audioEl.paused){updateScoreCursor();if(rhythmPlaybackRows().length)syncToTime(false)}'));

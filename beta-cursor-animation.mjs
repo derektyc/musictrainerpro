@@ -24,18 +24,28 @@ export function cursorPoseAt(points,time,rate=1,animated=true){
  const lift=height*4*t*(1-t);
  return {page:point.page,x:point.x+dx*ease,y:point.y+dy*ease,lift};
 }
-// Short, bounded, deterministic trail. Sample past audio positions, never
-// bridge a row/page jump or a seek; dots disappear as the ball settles.
-export function cursorTrailAt(points,time,rate=1,floor=-Infinity){
+// A longer beat-scaled trace. Approximate two quarter-note beats from the
+// saved tempo when available; otherwise use the neighbouring marker interval.
+// Interpolate past poses against the audio clock instead of accumulating frames.
+// Never draw across a seek, page change or playback discontinuity.
+export function cursorTrailAt(points,time,rate=1,floor=-Infinity,bpm=null){
  const current=cursorPoseAt(points,time,rate,true);if(!current)return [];
- const result=[],r=safeRate(rate);
- for(let i=1;i<=4;i++){
-  const sampleTime=time-i*.032*r;if(sampleTime<floor)break;
+ let lo=0,hi=points.length;
+ while(lo<hi){const mid=(lo+hi)>>>1;if(points[mid].time<=time)lo=mid+1;else hi=mid}
+ const point=points[lo-1],before=points[lo-2],next=points[lo],r=safeRate(rate);
+ const interval=next?next.time-point.time:before?point.time-before.time:.5*r;
+ const unit=Number.isFinite(bpm)&&bpm>=20&&bpm<=400?60/bpm:Math.max(.15,Math.min(1.2,interval));
+ const span=Math.max(.28*r,Math.min(2.5*r,2*unit));
+ const count=18,result=[];
+ for(let i=1;i<=count;i++){
+  const age=Math.pow(i/count,1.6),sampleTime=time-age*span;if(sampleTime<floor)break;
   const p=cursorPoseAt(points,sampleTime,rate,true);
   if(!p||p.page!==current.page)break;
   if(Math.abs(p.x-current.x)<.0001&&Math.abs(p.y-current.y)<.0001&&Math.abs(p.lift-current.lift)<.2)continue;
   if(result.some(q=>Math.abs(p.x-q.x)<.0001&&Math.abs(p.y-q.y)<.0001&&Math.abs(p.lift-q.lift)<.2))continue;
-  result.push({...p,opacity:[.40,.25,.13,.055][i-1],scale:[.82,.68,.55,.43][i-1]});
+  const opacity=.42*Math.pow(1-age,1.45);
+  if(opacity<.012)continue;
+  result.push({...p,opacity,scale:.84-.43*age});
  }
  return result;
 }

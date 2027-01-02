@@ -1,3 +1,4 @@
+import * as meter from './beta-score-meter.mjs';
 import * as bounds from './beta-cursor-bounds.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -29,8 +30,8 @@ const markers=[{time:0,page:1,progress:.4},{time:10,page:2,progress:.4}];
 const state={role:'director',view:'player',doc:{numPages:2},track:{id:'audio'},pdf:{id:'pdf'},markers,cursorPoints:structuredClone(saved),cursorEdit:false,cursorDirty:false,cursorDraft:null,cursorTimedDraft:[],cursorSelected:-1,cursorAlignment:null,cursorAutoBefore:null,cursorPhase:'placement',markerEdit:false,dirty:false,drawMode:false,auto:true,loop:true,pages:new Map([[1,{div:new E()}],[2,{div:new E()}]])};
 const node=(tag,text,cls)=>Object.assign(new E(),{textContent:text,cls});
 const btn=(label,onclick)=>Object.assign(new E(),{textContent:label,onclick});
-const boundsStorage=new Map();const localStorage={getItem:k=>boundsStorage.get(k)||null,setItem:(k,v)=>boundsStorage.set(k,v)};
-const vmctx=vm.createContext({...plan,...bounds,localStorage,RHYTHM_VALUES,calculateRhythmTimes,rhythmNotation,rhythmPlan,restoreRhythmPlan,shiftRhythmPlan,fitRhythmTempo,cursorPoseAt,cursorTrailAt,state,$,document,audioEl,score:new E(),node,btn,field:()=>new E(),text:(id,t)=>$(id).textContent=t,canPlay:()=>true,position:()=>audioEl.currentTime,duration:()=>20,clamp:(v,a,b)=>Math.max(a,Math.min(b,v)),prefs:{cursor:true},cancelCount(){},cancelJump(){},syncToTime(){sync++},renderCursorStartMarker(){},renderTimelineMarkers(){},updateControls(){},updateLoopUI(){},toast:m=>toasts.push(m),setDrawMode(){},confirm:()=>true,seekTo(){},handleMarkerKey:()=>false,markerDigits:'',clearMarkerDigits(){},isInkUndoShortcut:()=>false,inkUndoHold:{stop(){}}});
+const boundsStorage=new Map();const localStorage={getItem:k=>boundsStorage.get(k)||null,setItem:(k,v)=>boundsStorage.set(k,v),removeItem:k=>boundsStorage.delete(k)};
+const vmctx=vm.createContext({...plan,...bounds,...meter,localStorage,RHYTHM_VALUES,calculateRhythmTimes,rhythmNotation,rhythmPlan,restoreRhythmPlan,shiftRhythmPlan,fitRhythmTempo,cursorPoseAt,cursorTrailAt,state,$,document,audioEl,score:new E(),node,btn,field:()=>new E(),text:(id,t)=>$(id).textContent=t,canPlay:()=>true,position:()=>audioEl.currentTime,duration:()=>20,clamp:(v,a,b)=>Math.max(a,Math.min(b,v)),prefs:{cursor:true},cancelCount(){},cancelJump(){},syncToTime(){sync++},renderCursorStartMarker(){},renderTimelineMarkers(){},updateControls(){},updateLoopUI(){},toast:m=>toasts.push(m),setDrawMode(){},confirm:()=>true,seekTo(){},handleMarkerKey:()=>false,markerDigits:'',clearMarkerDigits(){},isInkUndoShortcut:()=>false,inkUndoHold:{stop(){}}});
 vm.runInContext(src.slice(src.indexOf('let lineCursorElement'),src.indexOf('async function saveCursorPoints')),vmctx);
 vm.runInContext(src.slice(src.indexOf("document.addEventListener('keydown',e=>{"),src.indexOf("window.addEventListener('beforeunload'")),vmctx);
 vmctx.toggleCursorEdit();assert.deepEqual(state.cursorDraft,saved);assert(!state.cursorDirty&&state.cursorEdit&&audioEl.paused&&!state.auto);
@@ -92,9 +93,9 @@ assert(ins.ok);assert.equal(ins.index,2);assert.equal(ins.points[2].time,null);a
 const recorded=plan.setCursorDraftTime(ins.points,2,2.5,100);assert(recorded.ok);assert.deepEqual(recorded.points.filter((_,i)=>i!==2),sixty);
 const adj=plan.moveCursorGeometry(recorded.points,2,{x:.23});assert(adj.ok);assert.equal(adj.points[2].time,2.5);assert.deepEqual(adj.points.filter((_,i)=>i!==2),sixty);
 const crossed=plan.moveCursorGeometry(recorded.points,2,{x:.29});assert(crossed.ok);assert.equal(crossed.index,3);assert.equal(crossed.points[3].time,null);assert.deepEqual(crossed.points.filter((_,i)=>i!==3),sixty);
-const guide=plan.makeCursorGuide({page:2,x:.1,y:.42},{page:2,x:.8,y:.47});assert.deepEqual(guide,{page:2,y:.42,start:.1,end:.8});assert.equal(plan.cursorGuideAt([guide],{page:2,x:.4,y:.44}),guide);assert.equal(plan.cursorGuideAt([guide],{page:2,x:.9,y:.44}),null);
+const guide=plan.makeCursorGuide({page:2,x:.1,y:.42},{page:2,x:.8,y:.47});assert.deepEqual(guide,{page:2,y:.42,start:.1,end:.8});assert.equal(plan.cursorGuideAt([guide],{page:2,x:.4,y:.44}),guide);assert.equal(plan.cursorGuideAt([guide],{page:2,x:.9,y:.44}),guide);
 assert.equal(plan.makeCursorGuide({page:1,x:.1,y:.4},{page:2,x:.8,y:.4}),null);
-assert(!plan.planSpacedCursorPoint([{page:2,y:.42,x:.75,time:null}],guide,10).ok);
+assert(plan.planSpacedCursorPoint([{page:2,y:.42,x:.75,time:null}],guide,10).ok);
 vmctx.setCursorPass('placement');state.cursorDraft=structuredClone(sixty);state.cursorGuides=[];state.cursorAlignment=null;
 vmctx.startCursorGuide();vmctx.addCursorPoint({clientX:100,clientY:200},1);vmctx.addCursorPoint({clientX:900,clientY:230},1);
 assert.equal(state.cursorDraft.length,60);assert(state.cursorGuides.some(g=>g.page===1&&g.y===.2&&g.explicit));
@@ -239,7 +240,8 @@ vmctx.deselectPlacement();assert.match($('cursorGroupStatus').textContent,/0 sel
 state.role='student';const unchanged=structuredClone(state.cursorDraft);vmctx.applyGroupSpacing();assert.deepEqual(state.cursorDraft,unchanged);
 console.log('PASS: group selection and drag preserve spacing, timing, notes/rests, row and existing markers; page and neighboring beat bounds, spacing adjustment, mode reset, director-only.');
 
-// v1.8: actual editor interactions enforce global and per-line boundaries.
+// v1.9: soft global and row guidelines, unrestricted placement, visual
+// count/group preview, nonmutating cancel, same-page checks and Shift drag.
 vm.runInContext('cursorSuppressClickUntil=0',vmctx);
 Object.assign(state,{role:'director',cursorEdit:true,cursorPhase:'placement',cursorDraft:[],cursorTimedDraft:[],cursorDirty:false,cursorRhythmConfig:null,cursorRhythmNeedsGenerate:false,cursorSelected:-1,cursorGuides:[],cursorAlignment:null,cursorGuideStage:null,cursorGuideCountPending:null,cursorBounds:bounds.normaliseBounds(null),boundaryPick:null,markerEdit:false,dirty:false,savingSync:false});
 vmctx.clearPlacementSelection();
@@ -248,22 +250,60 @@ vmctx.addCursorPoint({clientX:150,clientY:100},1);
 vmctx.addCursorPoint({clientX:850,clientY:100},1);
 assert.equal(state.cursorBounds.global.start,.15);assert.equal(state.cursorBounds.global.end,.85);
 assert(state.pages.get(2).div.children.some(e=>e.cls==='pdf-cursor-boundary global'&&e.style.left==='15%'));
-vmctx.addCursorPoint({clientX:100,clientY:200},1);assert.equal(state.cursorDraft.length,0);
-vmctx.beginBoundaryPick('global-row');vmctx.addCursorPoint({clientX:500,clientY:200},1);
+vmctx.addCursorPoint({clientX:100,clientY:200},1);assert.equal(state.cursorDraft.length,1);assert.equal(state.cursorDraft[0].x,.1);
+vmctx.beginBoundaryPick('global-row');vmctx.addCursorPoint({clientX:500,clientY:400},1);
 $('cursorGuideCount').value='3';vmctx.fillGuideCount();
-assert.deepEqual(state.cursorDraft.map(p=>p.x),[.15,.5,.85]);
-$('cursorSpacing').value='10';vmctx.addSpacedCursorPoint();assert.equal(state.cursorDraft.length,3);
+assert.deepEqual(state.cursorDraft.filter(p=>p.y===.4).map(p=>p.x),[.15,.5,.85]);
+$('cursorSpacing').value='10';vmctx.addSpacedCursorPoint();assert.equal(state.cursorDraft.at(-1).x,.95);
 vmctx.startCursorGuide();vmctx.addCursorPoint({clientX:250,clientY:500},1);vmctx.addCursorPoint({clientX:750,clientY:520},1);
 $('cursorGuideCount').value='3';vmctx.fillGuideCount();
 assert.deepEqual(state.cursorDraft.filter(p=>p.y===.5).map(p=>p.x),[.25,.5,.75]);
 assert(state.pages.get(1).div.children.some(e=>e.cls==='pdf-cursor-boundary override'&&e.style.left==='25%'));
-vmctx.addCursorPoint({clientX:100,clientY:500},1);assert.equal(state.cursorDraft.length,6);
-vmctx.beginBoundaryPick('global-start');vmctx.addCursorPoint({clientX:300,clientY:100},1);vmctx.addCursorPoint({clientX:700,clientY:100},1);assert.equal(state.cursorBounds.global.start,.15); // refuses existing point loss
-vmctx.cancelBoundaryPick();
+vmctx.addCursorPoint({clientX:100,clientY:500},1);assert.equal(state.cursorDraft.filter(p=>p.y===.5)[0].x,.1);
+const beforeRef=structuredClone(state.cursorDraft);
+vmctx.beginBoundaryPick('global-start');vmctx.addCursorPoint({clientX:300,clientY:100},1);vmctx.addCursorPoint({clientX:700,clientY:100},1);assert.equal(state.cursorBounds.global.start,.3);
+assert.deepEqual(state.cursorDraft,beforeRef); // adjusting guide never edits balls
 state.cursorBounds=null;state.cursorBoundsLoadedKey=null;
-const restoredBounds=vmctx.cursorBounds();assert.equal(restoredBounds.global.start,.15);assert.equal(restoredBounds.rows[0].start,.25);
-assert(bounds.insideBounds(restoredBounds,state.cursorDraft[4]));
-vmctx.setCursorPass('rhythm');assert($('cursorBoundaryTools').hidden);
-assert(!state.pages.get(1).div.children.some(e=>e.cls?.startsWith('pdf-cursor-boundary')));
+const restoredBounds=vmctx.cursorBounds();assert.equal(restoredBounds.global.start,.3);assert.equal(restoredBounds.rows[0].start,.25);
+
+// Count-based visual spacing previews, even beyond a guide, without writing.
+vmctx.startCursorGuide();vmctx.addCursorPoint({clientX:250,clientY:700},1);vmctx.addCursorPoint({clientX:750,clientY:700},1);
+$('cursorGuideCount').value='4';vmctx.startVisualSpacing('new');
+let beforeVisual=structuredClone(state.cursorDraft);
+vmctx.addCursorPoint({clientX:100,clientY:700},1);
+vmctx.previewCursorPoint({clientX:300,clientY:720},1);
+assert.equal(state.pages.get(1).div.children.filter(e=>e.cls==='pdf-spacing-ghost').length,4);
+assert.deepEqual(state.cursorDraft,beforeVisual);
+vmctx.addCursorPoint({clientX:500,clientY:700},1); // exceeds page
+assert($('cursorSpacingConfirm').disabled);
+vmctx.addCursorPoint({clientX:300,clientY:700},2); // wrong page
+assert($('cursorSpacingConfirm').disabled);
+vmctx.addCursorPoint({clientX:300,clientY:710},1);
+assert(!$('cursorSpacingConfirm').disabled);
+vmctx.cancelVisualSpacing();assert.deepEqual(state.cursorDraft,beforeVisual);assert(!$('cursorGuideCountTools').hidden);
+vmctx.startVisualSpacing('new');vmctx.addCursorPoint({clientX:100,clientY:700},1);vmctx.addCursorPoint({clientX:300,clientY:710},1);vmctx.confirmVisualSpacing();
+assert.deepEqual(state.cursorDraft.filter(p=>p.y===.7).map(p=>p.x),[.1,.3,.5,.7]);
+assert.deepEqual(state.cursorDraft.filter(p=>p.y!==.7),beforeVisual);
+// Count-first mode needs no guide anchors at all.
+vmctx.prepareVisualNewLine();$('cursorGuideCount').value='3';vmctx.startVisualSpacing('new');
+vmctx.addCursorPoint({clientX:200,clientY:800},2);vmctx.addCursorPoint({clientX:400,clientY:810},2);vmctx.confirmVisualSpacing();
+assert.deepEqual(state.cursorDraft.filter(p=>p.page===2&&p.y===.8).map(p=>p.x),[.2,.4,.6]);
+
+// Existing group preview can change anchor and gap without altering notation.
+Object.assign(state,{cursorDraft:structuredClone(groupSource),cursorRhythmConfig:null,cursorGuideCountPending:null,cursorGuides:[],cursorAlignment:null});
+vmctx.deselectPlacement();vmctx.selectPlacementPoint(1,{ctrlKey:true});vmctx.selectPlacementPoint(3,{shiftKey:true});
+vmctx.startVisualSpacing('group');beforeVisual=structuredClone(state.cursorDraft);
+vmctx.addCursorPoint({clientX:250,clientY:400},1);vmctx.previewCursorPoint({clientX:400,clientY:400},1);vmctx.addCursorPoint({clientX:400,clientY:400},1);
+assert.deepEqual(state.cursorDraft,beforeVisual);assert(!$('cursorSpacingConfirm').disabled);
+vmctx.confirmVisualSpacing();assert.deepEqual(state.cursorDraft.map(p=>p.x),[.1,.25,.4,.55,.8]);
+assert.deepEqual(geometryOnly(state.cursorDraft),geometryOnly(beforeVisual));
+vmctx.deselectPlacement();vmctx.selectPlacementPoint(2,{});
+const movedDot=state.pages.get(1).div.children.find(x=>x.dataset.point==='3'),dragListeners={};
+movedDot.addEventListener=(k,f)=>dragListeners[k]=f;movedDot.removeEventListener=(k)=>delete dragListeners[k];movedDot.setPointerCapture=()=>{};
+vmctx.dragCursorDot(movedDot,{button:0,clientX:400,clientY:400,pointerId:7,shiftKey:true,preventDefault(){},stopPropagation(){}},2);
+dragListeners.pointermove({clientX:430,clientY:450,shiftKey:true});dragListeners.pointerup({stopPropagation(){}});
+assert.equal(state.cursorDraft[2].x,.43);assert.equal(state.cursorDraft[2].y,.4);assert.equal(state.cursorDraft[2].time,groupSource[2].time);
+vmctx.setCursorPass('rhythm');assert($('cursorBoundaryTools').hidden);assert($('cursorVisualSpacingTools').hidden);
+assert(!state.pages.get(1).div.children.some(e=>e.cls?.startsWith('pdf-cursor-boundary')||e.cls==='pdf-spacing-ghost'));
 assert.deepEqual(state.markers,markers);
-console.log('PASS: actual global boundary pick, shared page lines, line override, evenly spaced points, reject out-of-bounds clicks/R, conflict guard, reload and hide outside placement.');
+console.log('PASS: soft global/row reference lines, outside placement and repeat spacing, visual count/group preview, cancel, physical page limits, wrong-page rejection, Shift drag and preserved timing.');
