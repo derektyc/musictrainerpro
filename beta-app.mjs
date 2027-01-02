@@ -1,9 +1,10 @@
+import {boundaryPair,normaliseBounds,lineOverride,effectiveBounds,boundsConflict,changeBounds} from './beta-cursor-bounds.mjs?v=1.8';
 import {rhythmLineMarkers,rhythmScrollAt} from './beta-rhythm-scroll.mjs?v=1.7';
 import {createScoreCache,scoreRevisionKey} from './beta-score-cache.mjs?v=1.1';
 import {RHYTHM_VALUES,calculateRhythmTimes,rhythmNotation,rhythmPlan,restoreRhythmPlan,shiftRhythmPlan,repeatOrder,fitRhythmTempo} from './beta-cursor-rhythm.mjs?v=1.3';
 import {alignCursorStart} from './beta-cursor-offset.mjs?v=20261231-24';
 import {cursorPoseAt,cursorTrailAt} from './beta-cursor-animation.mjs?v=1.3';
-import {createCursorDraft,pendingCursorIndex,cursorDraftProgress,planCursorPoint,planSpacedCursorPoint,moveCursorGeometry,cursorGuideAt,makeCursorGuide,inferCursorGuides,setCursorDraftTime,moveCursorDraftPoint,validateCursorDraft,copyCursorLine,pasteCursorLine,moveCursorGroup,spaceCursorGroup} from './beta-cursor-plan.mjs?v=1.6';
+import {createCursorDraft,pendingCursorIndex,cursorDraftProgress,planCursorPoint,planSpacedCursorPoint,moveCursorGeometry,cursorGuideAt,makeCursorGuide,inferCursorGuides,setCursorDraftTime,moveCursorDraftPoint,validateCursorDraft,copyCursorLine,pasteCursorLine,moveCursorGroup,spaceCursorGroup} from './beta-cursor-plan.mjs?v=1.8';
 import {normaliseCursorPoints,shiftCursorPoints,findCursorReuseTargets} from './beta-cursor.mjs?v=20261231-23';
 import {createPlayerSearch} from './beta-player-search.mjs?v=1.7';
 import {createInkHistory,isInkUndoShortcut,createInkUndoHold} from './beta-ink-history.mjs?v=20261231-21';
@@ -90,7 +91,7 @@ const bulkSync=createBulkSync({state,authClient,fetchMedia,showDialog,closeDialo
 const songLibrary=createSongLibrary({state,$,drive,exact,fileJson,loadCatalogue,pdfFor,openTrack,idbGet,toast,API,UPLOAD,LEGACY_MANIFEST,authClient,assignResource,downloadResource,matchingVersions,openBulkSync:bulkSync.open});
 function renderLibrary(){songLibrary.render()}
 function localDialog(){if(state.role!=='director')return;let form=node('form',null,'file-pick');let a=node('label','Audio (MP3, WAV, M4A…)'),aInput=document.createElement('input');aInput.type='file';aInput.accept='audio/*,.mp3,.wav,.m4a,.ogg,.flac';aInput.id='localAudio';a.append(aInput);let p=node('label','PDF score'),pInput=document.createElement('input');pInput.type='file';pInput.accept='application/pdf,.pdf';pInput.id='localPDF';p.append(pInput);let actions=node('div',null,'actions'),submit=btn('Open files',()=>{},'primary');submit.type='submit';actions.append(btn('Cancel',closeDialog),submit);form.append(a,p,node('p','Files are read locally in your browser. They are not uploaded or added to Google Drive.','note'),actions);form.onsubmit=e=>{e.preventDefault();let af=aInput.files[0],pf=pInput.files[0];if(!af&&!pf){toast('Choose audio or a PDF.');return}closeDialog();openLocal(af,pf)};showDialog('Open local files', [form])}
-function stopMedia(){clearRhythmSelection();clearPlacementSelection();state.cursorGuideCountPending=null;cursorLineClipboard=null;cursorLineMode=null;cursorLineStart=null;currentScoreKey=null;state.syncedMasterId=null;state.syncedMasterRhythm=false;syncReuse.reset();cancelJump();resetScrub();setDrawMode(false,false);state.inkStrokes.clear();inkHistory.reset();state.inkSize=1;refreshInkTools();setFullSyncDrawer(false);setCentreSpace(false);$('syncCrosshair').hidden=true;state.loadToken++;state.pdfToken++;state.countToken++;mediaAbort?.abort();mediaAbort=null;cancelAnimationFrame(state.raf);state.raf=0;audioEl.pause();audioEl.removeAttribute('src');audioEl.load();if(state.audioURL){URL.revokeObjectURL(state.audioURL);state.audioURL=null}state.pdfObserver?.disconnect();state.pdfObserver=null;state.loadingTask?.destroy()?.catch?.(()=>{});state.loadingTask=null;state.doc=null;state.pages.clear();score.replaceChildren();state.markers=[];state.cursorPoints=[];state.cursorEdit=false;state.cursorDirty=false;state.cursorShiftPending=false;cursorStartDrag=null;state.cursorDraft=null;state.cursorTimedDraft=[];state.cursorPhase='placement';state.cursorSelected=-1;state.cursorAlignment=null;state.cursorGuides=[];state.cursorGuideStage=null;state.cursorGuideStart=null;state.cursorRhythmConfig=null;state.cursorRhythmNeedsGenerate=false;state.cursorRepeatPick=null;state.cursorAutoBefore=null;score.classList.remove('cursor-editing');clearMarkerDigits();renderTimelineMarkers();renderCursorPoints();state.dirty=false;state.markerEdit=false;state.loop=false;state.cacheUse=[];state.activePage=1;state.manualPage=1;state.lastPos=null;state.track=null;state.pdf=null}
+function stopMedia(){state.cursorBounds=null;state.boundaryPick=null;state.boundaryStart=null;clearRhythmSelection();clearPlacementSelection();state.cursorGuideCountPending=null;cursorLineClipboard=null;cursorLineMode=null;cursorLineStart=null;currentScoreKey=null;state.syncedMasterId=null;state.syncedMasterRhythm=false;syncReuse.reset();cancelJump();resetScrub();setDrawMode(false,false);state.inkStrokes.clear();inkHistory.reset();state.inkSize=1;refreshInkTools();setFullSyncDrawer(false);setCentreSpace(false);$('syncCrosshair').hidden=true;state.loadToken++;state.pdfToken++;state.countToken++;mediaAbort?.abort();mediaAbort=null;cancelAnimationFrame(state.raf);state.raf=0;audioEl.pause();audioEl.removeAttribute('src');audioEl.load();if(state.audioURL){URL.revokeObjectURL(state.audioURL);state.audioURL=null}state.pdfObserver?.disconnect();state.pdfObserver=null;state.loadingTask?.destroy()?.catch?.(()=>{});state.loadingTask=null;state.doc=null;state.pages.clear();score.replaceChildren();state.markers=[];state.cursorPoints=[];state.cursorEdit=false;state.cursorDirty=false;state.cursorShiftPending=false;cursorStartDrag=null;state.cursorDraft=null;state.cursorTimedDraft=[];state.cursorPhase='placement';state.cursorSelected=-1;state.cursorAlignment=null;state.cursorGuides=[];state.cursorGuideStage=null;state.cursorGuideStart=null;state.cursorRhythmConfig=null;state.cursorRhythmNeedsGenerate=false;state.cursorRepeatPick=null;state.cursorAutoBefore=null;score.classList.remove('cursor-editing');clearMarkerDigits();renderTimelineMarkers();renderCursorPoints();state.dirty=false;state.markerEdit=false;state.loop=false;state.cacheUse=[];state.activePage=1;state.manualPage=1;state.lastPos=null;state.track=null;state.pdf=null}
 function confirmLeave(){return !(state.dirty||state.cursorDirty)||confirm('Leave without saving edited '+(state.dirty&&state.cursorDirty?'sync lines and Rhythm Guide points':state.cursorDirty?'Rhythm Guide points':'sync lines')+'?')}
 function cfgFor(track,pdf,localKey){let n=track&&pdf?(state.local?safely(()=>JSON.parse(localStorage.getItem(localKey)),null):state.pro.entries?.[track.id]):null;if(n&&(!track||state.local||n.pdfId===pdf.id))return {...n,markers:normaliseMarkers(n.markers)};if(track?.legacy&&pdf&&track.linkedPdf===pdf.id)return {...track.legacy,markers:normaliseMarkers(track.legacy.markers)};return {startPage:1,endPage:0,startTime:0,endTime:0,markers:[]}}
 async function openTrack(track,pdf,fullscreen=false){if(state.savingSync){toast('Wait for sync saving to finish.');return}if(!state.authSession||!authClient.session){showAccountLogin();return}if(!confirmLeave())return;stopMedia();state.local=false;state.track=track;state.pdf=pdf;state.cfg=cfgFor(track,pdf);state.markers=state.cfg.markers||[];state.cursorPoints=normaliseCursorPoints(state.cfg.cursorPoints);await openMedia(track?signal=>fetchMedia(track,signal):null,pdf?signal=>fetchVerifiedMedia(pdf,signal):null,fullscreen)}
@@ -188,27 +189,84 @@ let cursorPreviewElement=null,cursorSuppressClickUntil=0;
 function hideCursorPreview(){cursorPreviewElement?.remove();cursorPreviewElement=null}
 function cursorGeometry(event,page){const r=state.pages.get(page)?.div.getBoundingClientRect();if(!r||!r.width||!r.height)return null;return {page,x:clamp((event.clientX-r.left)/r.width,0,1),y:clamp((event.clientY-r.top)/r.height,0,1)}}
 function placementAllowed(){return state.role==='director'&&state.cursorEdit&&state.cursorPhase==='placement'&&!state.savingSync&&!state.markerEdit&&!state.dirty&&cursorReady()}
+function cursorBoundsKey(){return 'dt-mtp-rhythm-bounds-v1:'+JSON.stringify([state.account||'local',state.local?state.localKey:state.pdf?.id])}
+function readCursorBounds(){try{return normaliseBounds(JSON.parse(localStorage.getItem(cursorBoundsKey())||'null'))}catch{return normaliseBounds(null)}}
+function cursorBounds(){const key=cursorBoundsKey();if(state.cursorBoundsLoadedKey!==key||!state.cursorBounds){state.cursorBoundsLoadedKey=key;state.cursorBounds=readCursorBounds()}return state.cursorBounds}
+function setCursorBounds(config){
+ state.cursorBounds=config;state.cursorBoundsLoadedKey=cursorBoundsKey();
+ try{localStorage.setItem(cursorBoundsKey(),JSON.stringify(config))}catch{toast('Boundary settings are available for this session only.')}
+}
+function geometryBounds(g){
+ const base=effectiveBounds(cursorBounds(),g);
+ // Explicit saved overrides supersede global bounds. Temporary line guides
+ // (e.g. pasted anchors) may narrow those limits, but never expand them.
+ const guide=(state.cursorGuides||[]).find(r=>r.explicit&&r.page===g.page&&Math.abs(r.y-g.y)<=.008);
+ if(guide&&!lineOverride(cursorBounds(),g))return {start:Math.max(base.start,guide.start),end:Math.min(base.end,guide.end)};
+ return base;
+}
+function withinGeometry(g){const b=geometryBounds(g);return g.x>=b.start-1e-8&&g.x<=b.end+1e-8}
+function restrictGeometry(g){const b=geometryBounds(g);return {...g,x:clamp(g.x,b.start,b.end)}}
+function rebuildCursorGuides(){
+ const config=cursorBounds();state.cursorGuides=inferCursorGuides(cursorDraft()).map(g=>({...g,...effectiveBounds(config,g)}));
+ for(const r of config.rows){state.cursorGuides=state.cursorGuides.filter(g=>g.page!==r.page||Math.abs(g.y-r.y)>.008);state.cursorGuides.push({...r,explicit:true})}
+ if(state.cursorAlignment){const b=effectiveBounds(config,state.cursorAlignment);state.cursorAlignment={...state.cursorAlignment,...b,explicit:!!lineOverride(config,state.cursorAlignment)}}
+}
+function updateBoundary(operation,location,pair){
+ const result=changeBounds(cursorBounds(),operation,location,pair,cursorDraft());
+ if(!result.ok){toast(result.error);cursorEditorStatus(result.error);return false}
+ setCursorBounds(result.bounds);rebuildCursorGuides();renderCursorPoints();return true;
+}
+function beginBoundaryPick(kind){
+ if(!placementAllowed())return;
+ clearPlacementSelection();state.cursorGuideCountPending=null;cursorLineMode=null;cursorLineStart=null;state.cursorGuideStage=null;state.cursorGuideStart=null;
+ state.boundaryPick=kind;state.boundaryStart=null;renderCursorPoints();
+}
+function cancelBoundaryPick(){state.boundaryPick=null;state.boundaryStart=null;renderCursorPoints()}
+function clearCurrentLineBoundary(){
+ if(!placementAllowed())return;const p=cursorDraft()[state.cursorSelected]||state.cursorAlignment;
+ if(!lineOverride(cursorBounds(),p)){toast('Select a ball or an aligned line with an override.');return}
+ if(updateBoundary('clear-line',p,null))cursorEditorStatus('Line override removed. This line now uses the global boundaries.');
+}
 function activeCursorGuide(g){
- return cursorGuideAt(state.cursorGuides||[],g)||((state.cursorAlignment?.page===g.page&&Math.abs(g.y-state.cursorAlignment.y)<=.045&&g.x>=(state.cursorAlignment.start??0)&&g.x<=(state.cursorAlignment.end??1))?state.cursorAlignment:null);
+ const row=(state.cursorGuides||[]).filter(r=>r.page===g.page&&Math.abs(r.y-g.y)<=.035).sort((a,b)=>Math.abs(a.y-g.y)-Math.abs(b.y-g.y))[0]||
+ ((state.cursorAlignment?.page===g.page&&Math.abs(g.y-state.cursorAlignment.y)<=.045)?state.cursorAlignment:null);
+ if(!row)return null;const limits=geometryBounds(row);
+ return g.x>=limits.start-1e-8&&g.x<=limits.end+1e-8?{...row,...limits}:null;
+}
+function renderBoundaryControls(editing,placement,canEdit){
+ const config=cursorBounds(),show=editing&&placement,global=config.global;
+ $('cursorBoundaryTools').hidden=!show;
+ for(const id of ['cursorGlobalBounds','cursorGlobalRow'])$(id).disabled=!canEdit||!show;
+ $('cursorGlobalRow').disabled=!canEdit||!global;
+ $('cursorResetGlobal').disabled=!canEdit||!global;
+ $('cursorResetLine').disabled=!canEdit||!lineOverride(config,cursorDraft()[state.cursorSelected]||state.cursorAlignment);
+ $('cursorCancelBounds').hidden=!state.boundaryPick;
+ text('cursorBoundaryStatus',state.boundaryPick==='global-start'?'Click the left boundary anywhere on the score.':state.boundaryPick==='global-end'?'Click the right boundary.':state.boundaryPick==='global-row'?'Click the staff line to place balls between global boundaries.':(global?'Global '+(global.start*100).toFixed(1)+'% – '+(global.end*100).toFixed(1)+'%':'No global limits')+' · '+config.rows.length+' line override(s).');
+ for(const page of state.pages.values())page.div.querySelectorAll('.pdf-cursor-boundary').forEach(e=>e.remove());
+ if(!show)return;
+ function draw(page,x,y,kind){const bar=node('div',null,'pdf-cursor-boundary '+kind);bar.style.left=x*100+'%';if(y!=null)bar.style.top=y*100+'%';bar.setAttribute('aria-hidden','true');page.div.append(bar)}
+ if(global)for(const page of state.pages.values()){draw(page,global.start,null,'global');draw(page,global.end,null,'global')}
+ if(state.boundaryPick==='global-end'&&state.boundaryStart!=null)for(const page of state.pages.values())draw(page,state.boundaryStart,null,'preview');
+ for(const r of config.rows){const p=state.pages.get(r.page);if(p){draw(p,r.start,r.y,'override');draw(p,r.end,r.y,'override')}}
 }
 function previewCursorPoint(event,page){
- if(!placementAllowed()||cursorLineMode||placementMultiMode||state.cursorDrag||state.cursorGuideStage==='start'){hideCursorPreview();return}
+ if(!placementAllowed()||state.boundaryPick||cursorLineMode||placementMultiMode||state.cursorDrag||state.cursorGuideStage==='start'){hideCursorPreview();return}
  const g=cursorGeometry(event,page);if(!g){hideCursorPreview();return}
  const guide=state.cursorGuideStage==='end'?state.cursorGuideStart:activeCursorGuide(g);
- if(!guide||guide.page!==page){hideCursorPreview();return}
+ if(!guide||guide.page!==page||!withinGeometry({...g,y:guide.y})){hideCursorPreview();return}
  const div=state.pages.get(page).div;
  if(!cursorPreviewElement){cursorPreviewElement=node('div',null,'pdf-cursor-preview');cursorPreviewElement.setAttribute('aria-hidden','true')}
  if(cursorPreviewElement.parentNode!==div)div.append(cursorPreviewElement);
  cursorPreviewElement.style.left=g.x*100+'%';cursorPreviewElement.style.top=guide.y*100+'%';
 }
 function startCursorGuide(){
- if(!placementAllowed())return;clearPlacementSelection();state.cursorGuideCountPending=null;cursorLineMode=null;cursorLineStart=null;state.cursorGuideStage='start';state.cursorGuideStart=null;state.cursorAlignment=null;renderCursorPoints();cursorEditorStatus('Click the left start of the line, then the right end. No beats are created yet.');
+ if(!placementAllowed())return;state.boundaryPick=null;state.boundaryStart=null;clearPlacementSelection();state.cursorGuideCountPending=null;cursorLineMode=null;cursorLineStart=null;state.cursorGuideStage='start';state.cursorGuideStart=null;state.cursorAlignment=null;renderCursorPoints();cursorEditorStatus('Click the left start of the line, then the right end. No beats are created yet.');
 }
 let placementSelection=[],placementAnchor=-1,placementMultiMode=false;
 function clearPlacementSelection(){placementSelection=[];placementAnchor=-1;placementMultiMode=false}
 function placementPointSelected(index){return placementSelection.length?placementSelection.includes(index):state.cursorSelected===index}
 function placementIndexes(){return placementSelection.length?[...placementSelection]:cursorDraft()[state.cursorSelected]?[state.cursorSelected]:[]}
-function placementSelectionAllowed(){return placementAllowed()&&!cursorLineMode&&!state.cursorGuideStage&&!state.cursorGuideCountPending}
+function placementSelectionAllowed(){return placementAllowed()&&!cursorLineMode&&!state.boundaryPick&&!state.cursorGuideStage&&!state.cursorGuideCountPending}
 function selectPlacementPoint(index,event={}){
  if(!placementSelectionAllowed()||!cursorDraft()[index])return;
  const modified=event.shiftKey||event.ctrlKey||event.metaKey||placementMultiMode;
@@ -224,36 +282,30 @@ function selectPlacementPoint(index,event={}){
 }
 function togglePlacementMulti(){if(!placementSelectionAllowed())return;if(placementMultiMode){clearPlacementSelection()}else{clearPlacementSelection();placementMultiMode=true;state.cursorSelected=-1}renderCursorPoints()}
 function deselectPlacement(){clearPlacementSelection();state.cursorSelected=-1;renderCursorPoints()}
-function expandGuidesForGroup(points,ids){
- for(const guide of [...(state.cursorGuides||[]),state.cursorAlignment].filter(Boolean)){
-  const row=ids.map(i=>points[i]).filter(p=>p.page===guide.page&&Math.abs(p.y-guide.y)<1e-8);
-  if(row.length){guide.start=Math.min(guide.start??0,...row.map(p=>p.x));guide.end=Math.max(guide.end??1,...row.map(p=>p.x))}
- }
-}
 function applyGroupSpacing(){
- if(!placementSelectionAllowed())return;const ids=placementIndexes(),result=spaceCursorGroup(cursorDraft(),ids,Number($('cursorGroupGap').value));
+ if(!placementSelectionAllowed())return;const ids=placementIndexes(),result=spaceCursorGroup(cursorDraft(),ids,Number($('cursorGroupGap').value),geometryBounds);
  if(!result.ok){toast(result.error);return}
- expandGuidesForGroup(result.points,ids);commitCursorDraft(result.points,state.cursorSelected,true);cursorEditorStatus('Adjusted spacing of '+ids.length+' balls. Timing and rhythm unchanged.');
+ commitCursorDraft(result.points,state.cursorSelected,true);cursorEditorStatus('Adjusted spacing of '+ids.length+' balls. Timing and rhythm unchanged.');
 }
 function dragCursorDot(dot,event,index){
  if(cursorLineMode)return;
- if(!placementAllowed()||state.cursorGuideStage||state.cursorGuideCountPending||event.button!==0)return;
+ if(!placementAllowed()||state.boundaryPick||state.cursorGuideStage||state.cursorGuideCountPending||event.button!==0)return;
  event.preventDefault();event.stopPropagation();const p=cursorDraft()[index];if(!p)return;
  // Modifier clicks change selection, not geometry. Pointer-up handles single
  // click versus drag so a selected ball can be dragged without deselecting it.
  const modified=event.ctrlKey||event.metaKey||event.shiftKey;
  const ids=placementIndexes(),group=ids.length>1&&ids.includes(index)&&!modified;
  const startX=event.clientX,rect=state.pages.get(p.page).div.getBoundingClientRect(),base=cursorDraft();state.cursorDrag=true;let x=p.x,moved=false,groupResult=null;
- const guide=activeCursorGuide(p)||{start:0,end:1};
+ const guide=geometryBounds(p);
  const dots=new Map();
  if(group)for(const page of state.pages.values())for(const element of page.div.querySelectorAll('.pdf-cursor-draft')){const i=Number(element.dataset.point)-1;if(ids.includes(i))dots.set(i,element)}
  const move=e=>{if(modified)return;if(Math.abs(e.clientX-startX)>3)moved=true;if(!moved)return;
-  if(group){groupResult=moveCursorGroup(base,ids,(e.clientX-startX)/rect.width);if(groupResult.ok)for(const [i,element] of dots)element.style.left=groupResult.points[i].x*100+'%'}
+  if(group){groupResult=moveCursorGroup(base,ids,(e.clientX-startX)/rect.width,geometryBounds);if(groupResult.ok)for(const [i,element] of dots)element.style.left=groupResult.points[i].x*100+'%'}
   else{const g=cursorGeometry(e,p.page);if(!g)return;x=clamp(g.x,guide.start??0,guide.end??1);dot.style.left=x*100+'%'}
  };
  const cleanup=()=>{state.cursorDrag=false;dot.removeEventListener('pointermove',move);dot.removeEventListener('pointerup',finish);dot.removeEventListener('pointercancel',cancel)};
  const finish=e=>{e.stopPropagation();cursorSuppressClickUntil=Date.now()+250;cleanup();if(!placementAllowed()||cursorDraft()!==base){renderCursorPoints();return}
-  if(moved&&group&&groupResult?.ok){if(Math.abs(groupResult.delta)>1e-10){expandGuidesForGroup(groupResult.points,ids);commitCursorDraft(groupResult.points,state.cursorSelected,true);cursorEditorStatus('Moved '+ids.length+' balls together. Timing and spacing unchanged.')}else renderCursorPoints()}
+  if(moved&&group&&groupResult?.ok){if(Math.abs(groupResult.delta)>1e-10){commitCursorDraft(groupResult.points,state.cursorSelected,true);cursorEditorStatus('Moved '+ids.length+' balls together. Timing and spacing unchanged.')}else renderCursorPoints()}
   else if(moved&&!group){const result=moveCursorGeometry(cursorDraft(),index,{x});if(result.ok){commitCursorDraft(result.points,result.index);cursorEditorStatus('Point moved. Other timings unchanged.')}else{renderCursorPoints();toast(result.error)}}
   else selectPlacementPoint(index,event)
  };
@@ -263,8 +315,8 @@ function dragCursorDot(dot,event,index){
 let cursorLineClipboard=null,cursorLineMode=null,cursorLineStart=null;
 function lineCopyAllowed(){return state.role==='director'&&state.cursorEdit&&['placement','rhythm'].includes(state.cursorPhase)&&!state.savingSync&&!state.markerEdit&&!state.dirty&&cursorReady()}
 function cancelLinePick(){cursorLineMode=null;cursorLineStart=null;renderCursorPoints()}
-function beginCopyLine(){if(!lineCopyAllowed()||!cursorDraft().length)return;clearRhythmSelection();clearPlacementSelection();cursorLineMode='copy';cursorLineStart=null;state.cursorGuideCountPending=null;state.cursorGuideStage=null;state.cursorRepeatPick=null;renderCursorPoints()}
-function beginPasteLine(){if(!lineCopyAllowed()||!cursorLineClipboard)return;clearRhythmSelection();clearPlacementSelection();cursorLineMode='paste-start';cursorLineStart=null;state.cursorGuideCountPending=null;state.cursorGuideStage=null;state.cursorRepeatPick=null;renderCursorPoints()}
+function beginCopyLine(){if(!lineCopyAllowed()||!cursorDraft().length)return;clearRhythmSelection();clearPlacementSelection();state.boundaryPick=null;cursorLineMode='copy';cursorLineStart=null;state.cursorGuideCountPending=null;state.cursorGuideStage=null;state.cursorRepeatPick=null;renderCursorPoints()}
+function beginPasteLine(){if(!lineCopyAllowed()||!cursorLineClipboard)return;clearRhythmSelection();clearPlacementSelection();state.boundaryPick=null;cursorLineMode='paste-start';cursorLineStart=null;state.cursorGuideCountPending=null;state.cursorGuideStage=null;state.cursorRepeatPick=null;renderCursorPoints()}
 function pickCopyLine(index){
  if(cursorLineMode!=='copy'||!lineCopyAllowed())return false;
  const r=copyCursorLine(cursorDraft(),index);if(!r.ok){toast(r.error);return true}
@@ -274,7 +326,8 @@ function handleLinePick(event,page){
  if(!cursorLineMode||!lineCopyAllowed())return false;
  const g=cursorGeometry(event,page);if(!g)return true;
  if(cursorLineMode==='copy'){const pts=cursorDraft();let nearest=-1,best=.025;for(let i=0;i<pts.length;i++){const p=pts[i];if(p.page!==page)continue;const dist=Math.abs(p.y-g.y);if(dist<best){best=dist;nearest=i}}if(nearest<0)toast('Click a beat on the line you want to copy.');else pickCopyLine(nearest);return true}
- if(cursorLineMode==='paste-start'){cursorLineStart=g;cursorLineMode='paste-end';renderCursorPoints();return true}
+ if(cursorLineMode==='paste-start'){if(!withinGeometry(g)){toast('Choose a start inside the line boundaries.');return true}cursorLineStart=g;cursorLineMode='paste-end';renderCursorPoints();return true}
+ if(!cursorLineStart||!withinGeometry({...g,page:cursorLineStart.page,y:cursorLineStart.y})){toast('Choose an end inside the line boundaries.');return true}
  const cfg=rhythmConfig(),r=pasteCursorLine(cursorDraft(),cursorLineClipboard,cursorLineStart,g,cfg.repeats||[]);
  if(!r.ok){toast(r.error);if(r.error.includes('destination line')||r.error.includes('repeat range')){cursorLineStart=null;cursorLineMode='paste-start';renderCursorPoints()}return true}
  if(cfg.repeats?.length)cfg.repeats=r.repeats;
@@ -412,6 +465,7 @@ function renderCursorPoints(){
  hideRhythmPalette();
  const ready=cursorReady(),editing=state.cursorEdit,canEdit=state.role==='director'&&ready&&!state.markerEdit&&!state.dirty&&!state.savingSync;
  const points=cursorDraft(),progress=cursorDraftProgress(points),next=pendingCursorIndex(points),placement=state.cursorPhase==='placement',rhythm=state.cursorPhase==='rhythm',selected=points[state.cursorSelected];
+ renderBoundaryControls(editing,placement,canEdit);
  text('cursorCount',progress.timed+'/'+progress.total+' timed');text('cursorEdit',editing?'Finish Rhythm Guide edit':'Edit Rhythm Guide');
  $('cursorEdit').disabled=!canEdit||state.cursorShiftPending;$('cursorEdit').classList.toggle('pressed',editing);$('cursorSave').disabled=!canEdit||!state.cursorDirty||(progress.pending>0||state.cursorRhythmNeedsGenerate);text('cursorSave',state.cursorShiftPending?'Save offset':'Save Rhythm Guide & reuse');$('cursorClear').disabled=!canEdit||!editing||!points.length;
  const tools=$('cursorPassTools');tools.hidden=!editing;renderLineCopyTools(editing,canEdit,points);
@@ -446,12 +500,12 @@ function renderCursorPoints(){
    const forecast=node('span',rhythmPreview?.ok?'→ '+rhythmPreview.points[i].time.toFixed(2)+'s':'—','tiny');
    row.append(choose,value,forecast);
   }else row.append(choose,seek,up,down,del);list.append(row);
-  const page=state.pages.get(point.page);if(page){const dot=node('div',null,'pdf-cursor-draft');if(point.time===null)dot.classList.add('pending');if(rhythm?rhythmPointSelected(i):placement?placementPointSelected(i):i===state.cursorSelected||i===next)dot.classList.add('selected');dot.dataset.point=String(i+1);dot.style.left=point.x*100+'%';dot.style.top=point.y*100+'%';dot.setAttribute('aria-hidden','true');if(rhythm&&canEdit){const icon=rhythmNotation(point.rhythmBeats??rhythmConfig().defaultBeats,!!point.rhythmRest);dot.classList.add('pdf-rhythm-notation');dot.innerHTML=icon.svg;dot.setAttribute('aria-hidden','false');dot.setAttribute('role','button');dot.setAttribute('aria-pressed',String(rhythmPointSelected(i)));dot.setAttribute('tabindex','0');dot.setAttribute('aria-label','Edit rhythm point '+(i+1)+': '+icon.label);dot.title=icon.label;if((state.cursorRhythmConfig?.repeats||[]).some(r=>i>=r.first&&i<=r.last)||state.cursorRepeatPick?.first===i||state.cursorRepeatPick?.last===i)dot.classList.add('repeat-beat');dot.onclick=e=>{e.stopPropagation();if(!pickCopyLine(i)&&!handleLinePick(e,point.page)&&!chooseRepeatBeat(i))selectRhythmPoint(i,e,dot.getBoundingClientRect())};dot.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();if(!pickCopyLine(i)&&!cursorLineMode&&!chooseRepeatBeat(i))selectRhythmPoint(i,e,dot.getBoundingClientRect())}}}else if(placement&&canEdit){dot.setAttribute('aria-hidden','false');dot.setAttribute('role','button');dot.setAttribute('tabindex','0');dot.setAttribute('aria-pressed',String(placementPointSelected(i)));dot.setAttribute('aria-label','Select ball '+(i+1)+' on page '+point.page);dot.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();if(pickCopyLine(i)||cursorLineMode)return;selectPlacementPoint(i,e)}};dot.onpointerdown=e=>dragCursorDot(dot,e,i);dot.onclick=e=>{e.stopPropagation();if(pickCopyLine(i)||handleLinePick(e,point.page))return;if(state.cursorGuideStage)addCursorPoint(e,point.page)};dot.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();if(cursorLineMode)return;const copy=cursorDraft().filter((_,j)=>j!==i);commitCursorDraft(copy,Math.min(i,copy.length-1));cursorEditorStatus('Point removed. All other timings preserved.')}}page.div.append(dot)}
+  const page=state.pages.get(point.page);if(page){const dot=node('div',null,'pdf-cursor-draft');if(point.time===null)dot.classList.add('pending');if(rhythm?rhythmPointSelected(i):placement?placementPointSelected(i):i===state.cursorSelected||i===next)dot.classList.add('selected');dot.dataset.point=String(i+1);dot.style.left=point.x*100+'%';dot.style.top=point.y*100+'%';dot.setAttribute('aria-hidden','true');if(rhythm&&canEdit){const icon=rhythmNotation(point.rhythmBeats??rhythmConfig().defaultBeats,!!point.rhythmRest);dot.classList.add('pdf-rhythm-notation');dot.innerHTML=icon.svg;dot.setAttribute('aria-hidden','false');dot.setAttribute('role','button');dot.setAttribute('aria-pressed',String(rhythmPointSelected(i)));dot.setAttribute('tabindex','0');dot.setAttribute('aria-label','Edit rhythm point '+(i+1)+': '+icon.label);dot.title=icon.label;if((state.cursorRhythmConfig?.repeats||[]).some(r=>i>=r.first&&i<=r.last)||state.cursorRepeatPick?.first===i||state.cursorRepeatPick?.last===i)dot.classList.add('repeat-beat');dot.onclick=e=>{e.stopPropagation();if(!pickCopyLine(i)&&!handleLinePick(e,point.page)&&!chooseRepeatBeat(i))selectRhythmPoint(i,e,dot.getBoundingClientRect())};dot.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();if(!pickCopyLine(i)&&!cursorLineMode&&!chooseRepeatBeat(i))selectRhythmPoint(i,e,dot.getBoundingClientRect())}}}else if(placement&&canEdit){dot.setAttribute('aria-hidden','false');dot.setAttribute('role','button');dot.setAttribute('tabindex','0');dot.setAttribute('aria-pressed',String(placementPointSelected(i)));dot.setAttribute('aria-label','Select ball '+(i+1)+' on page '+point.page);dot.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();if(pickCopyLine(i)||cursorLineMode)return;selectPlacementPoint(i,e)}};dot.onpointerdown=e=>dragCursorDot(dot,e,i);dot.onclick=e=>{e.stopPropagation();if(pickCopyLine(i)||handleLinePick(e,point.page))return;if(state.cursorGuideStage||state.boundaryPick)addCursorPoint(e,point.page)};dot.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();if(cursorLineMode)return;const copy=cursorDraft().filter((_,j)=>j!==i);commitCursorDraft(copy,Math.min(i,copy.length-1));cursorEditorStatus('Point removed. All other timings preserved.')}}page.div.append(dot)}
  });
  const details=$('cursorSelectedFields');details.hidden=!editing||!selected||(rhythm&&selectedRhythmIndexes().length>1)||(placement&&groupIds.length>1);details.replaceChildren();
  if(editing&&selected&&(!rhythm||selectedRhythmIndexes().length<=1)&&(!placement||groupIds.length<=1)){
   const index=state.cursorSelected;
-  const adjust=(k,v)=>{if(!canEdit||!Number.isFinite(v))return;const result=moveCursorGeometry(cursorDraft(),index,{[k]:v});if(result.ok)commitCursorDraft(result.points,result.index);else toast(result.error)};
+  const adjust=(k,v)=>{if(!canEdit||!Number.isFinite(v))return;const result=moveCursorGeometry(cursorDraft(),index,restrictGeometry({...cursorDraft()[index],[k]:v}));if(result.ok)commitCursorDraft(result.points,result.index);else toast(result.error)};
   if(rhythm){
    const t=node('label','Tempo change at point #'+(index+1)+' (optional BPM)','tiny'),input=document.createElement('input');input.type='number';input.min=20;input.max=400;input.step='any';input.value=selected.rhythmTempo??'';input.placeholder='Keep previous tempo';input.setAttribute('aria-label','Tempo change at selected point');input.onchange=()=>{const v=input.value.trim()===''?null:Number(input.value);if(v!==null&&(!Number.isFinite(v)||v<20||v>400)){toast('Tempo must be 20–400 BPM.');renderCursorPoints();return}setRhythmPoint(index,{rhythmTempo:v})};t.append(input);details.append(t);
    const calibrate=btn('Match selected beat to playhead',calibrateRhythmTiming);calibrate.disabled=!canEdit||index===0;
@@ -466,8 +520,8 @@ function renderCursorPoints(){
 function setCursorPass(pass){
  if(state.role!=='director'||!state.cursorEdit||state.savingSync||!cursorReady()||(pass!=='placement'&&!cursorDraft().length))return;
  if(pass!=='rhythm'&&state.cursorRhythmConfig?.repeats?.length){toast('Remove repeat sections before changing point order or recording manual timing.');return}
- clearRhythmSelection();clearPlacementSelection();state.cursorRepeatPick=null;state.cursorGuideCountPending=null;cursorLineMode=null;cursorLineStart=null;state.cursorPhase=pass;
- if(pass==='placement'){audioEl.pause();cancelCount();cancelJump();state.auto=false;state.cursorAlignment=null;state.cursorGuideStage=null;state.cursorGuideStart=null;if(!state.cursorGuides?.length)state.cursorGuides=inferCursorGuides(cursorDraft());}
+ clearRhythmSelection();clearPlacementSelection();state.cursorRepeatPick=null;state.cursorGuideCountPending=null;cursorLineMode=null;cursorLineStart=null;state.cursorPhase=pass;state.boundaryPick=null;state.boundaryStart=null;
+ if(pass==='placement'){audioEl.pause();cancelCount();cancelJump();state.auto=false;state.cursorAlignment=null;state.cursorGuideStage=null;state.cursorGuideStart=null;if(!state.cursorGuides?.length)rebuildCursorGuides();}
  else if(pass==='rhythm'){audioEl.pause();cancelCount();cancelJump();state.auto=false;if(state.cursorSelected<0)state.cursorSelected=0;rhythmConfig();}
  else {if(state.loop){state.loop=false;updateLoopUI();toast('A–B loop disabled for Rhythm Guide timing.')}state.auto=true;const next=pendingCursorIndex(cursorDraft());if(next>=0)state.cursorSelected=next;syncToTime(true);}
  renderCursorPoints();updateControls();
@@ -481,7 +535,7 @@ function toggleCursorEdit(){
   if(state.cursorDraft===null){const restored=restoreRhythmPlan(state.cfg?.cursorRhythm,state.cursorPoints);state.cursorDraft=restored?.draft??createCursorDraft(state.cursorPoints);state.cursorRhythmConfig=restored?.cfg??null;state.cursorRhythmNeedsGenerate=false;state.cursorTimedDraft=state.cursorDraft.filter(p=>Number.isFinite(p.time))}
   state.cursorAutoBefore=state.auto;state.cursorEdit=true;setCursorPass(state.cursorRhythmConfig&&state.cursorDraft.length?'rhythm':'placement');
  }else{
-  state.cursorEdit=false;clearRhythmSelection();clearPlacementSelection();state.cursorGuideCountPending=null;cursorLineMode=null;cursorLineStart=null;if(state.cursorAutoBefore!==null)state.auto=state.cursorAutoBefore;state.cursorAutoBefore=null;renderCursorPoints();renderTimelineMarkers();updateControls();if(state.auto)syncToTime(true);
+  state.cursorEdit=false;state.boundaryPick=null;state.boundaryStart=null;clearRhythmSelection();clearPlacementSelection();state.cursorGuideCountPending=null;cursorLineMode=null;cursorLineStart=null;if(state.cursorAutoBefore!==null)state.auto=state.cursorAutoBefore;state.cursorAutoBefore=null;renderCursorPoints();renderTimelineMarkers();updateControls();if(state.auto)syncToTime(true);
   cursorEditorStatus(state.cursorDirty?'Unsaved Rhythm Guide draft. Reopen editor to continue; all points must be timed before saving.':'Rhythm Guide mapping ready.');
  }
 }
@@ -493,19 +547,13 @@ function fillGuideCount(){
  const beats=Array.from({length:count},(_,i)=>({fraction:count===1?0:i/(count-1),rhythmBeats:null,rhythmRest:false}));
  const cfg=rhythmConfig(),result=pasteCursorLine(cursorDraft(),{beats},{page:guide.page,x:guide.start,y:guide.y},{page:guide.page,x:guide.end,y:guide.y},cfg.repeats||[]);
  if(!result.ok){toast(result.error);return}
+ if(result.points.some(p=>!withinGeometry(p)&&!cursorDraft().includes(p))){toast('The proposed balls would extend beyond their line boundaries.');return}
  if(cfg.repeats?.length)cfg.repeats=result.repeats;
  state.cursorGuideCountPending=null;state.cursorRhythmNeedsGenerate=true;
  commitCursorDraft(result.points,result.index);cursorEditorStatus('Placed '+count+' evenly spaced beats. Set rhythm notation and generate timings, or record manually.');
 }
-function addCursorPoint(event,page){
- if(!placementAllowed()||Date.now()<cursorSuppressClickUntil||placementMultiMode)return;
- const g=cursorGeometry(event,page);if(!g)return;
- if(state.cursorGuideStage==='start'){state.cursorGuideStart=g;state.cursorGuideStage='end';renderCursorPoints();return}
- if(state.cursorGuideStage==='end'){
-  const guide=makeCursorGuide(state.cursorGuideStart,g);if(!guide){toast('Choose a different end position on the same page.');return}
-  const old=state.cursorGuides||[];const nearby=old.filter(r=>r.page===guide.page&&Math.abs(r.y-guide.y)<=.012).sort((a,b)=>Math.abs(a.y-guide.y)-Math.abs(b.y-guide.y))[0];if(nearby)guide.y=nearby.y;guide.explicit=true;
-  state.cursorGuides=[...old.filter(r=>r.page!==guide.page||Math.abs(r.y-guide.y)>.005),guide];
-  state.cursorAlignment=guide;state.cursorGuideStage=null;state.cursorGuideStart=null;
+function prepareBoundaryRow(guide){
+  state.cursorAlignment=guide;state.cursorGuideStage=null;state.cursorGuideStart=null;state.boundaryPick=null;state.boundaryStart=null;
   // Do not overwrite an existing row or silently remove saved timing.
   const empty=!cursorDraft().some(p=>p.page===guide.page&&Math.abs(p.y-guide.y)<=.008);
   state.cursorGuideCountPending=empty&&cursorDraft().length<5000?guide:null;
@@ -513,22 +561,39 @@ function addCursorPoint(event,page){
   renderCursorPoints();
   if(state.cursorGuideCountPending){cursorEditorStatus('How many balls on this line? Enter a count or choose Place manually.');$('cursorGuideCount').focus?.();$('cursorGuideCount').select?.();}
   else cursorEditorStatus('Line guide ready. Existing beats are preserved; add or edit them in any order.');
+
+}
+function addCursorPoint(event,page){
+ if(!placementAllowed()||Date.now()<cursorSuppressClickUntil||placementMultiMode)return;
+ const g=cursorGeometry(event,page);if(!g)return;
+ if(state.boundaryPick==='global-start'){state.boundaryStart=g.x;state.boundaryPick='global-end';renderCursorPoints();return}
+ if(state.boundaryPick==='global-end'){const pair=boundaryPair(state.boundaryStart,g.x);if(!pair){toast('Choose two distinct vertical boundaries.');return}if(updateBoundary('global',null,pair)){state.boundaryPick=null;state.boundaryStart=null;renderCursorPoints();cursorEditorStatus('Global boundaries saved for this PDF.')}return}
+ if(state.boundaryPick==='global-row'){const pair=cursorBounds().global;if(!pair)return;const existing=(state.cursorGuides||[]).find(r=>r.page===page&&Math.abs(r.y-g.y)<=.008),row={page,y:existing?.y??g.y};if(!updateBoundary('clear-line',row,null))return;const guide={...row,...pair,explicit:true};state.cursorGuides=[...(state.cursorGuides||[]).filter(r=>r.page!==page||Math.abs(r.y-row.y)>.008),guide];prepareBoundaryRow(guide);return}
+
+ if(state.cursorGuideStage==='start'){state.cursorGuideStart=g;state.cursorGuideStage='end';renderCursorPoints();return}
+ if(state.cursorGuideStage==='end'){
+  const guide=makeCursorGuide(state.cursorGuideStart,g);if(!guide){toast('Choose a different end position on the same page.');return}
+  const old=state.cursorGuides||[];const nearby=old.filter(r=>r.page===guide.page&&Math.abs(r.y-guide.y)<=.012).sort((a,b)=>Math.abs(a.y-guide.y)-Math.abs(b.y-guide.y))[0];if(nearby)guide.y=nearby.y;guide.explicit=true;
+  if(!updateBoundary('line',guide,{start:guide.start,end:guide.end}))return;
+  state.cursorGuides=[...(state.cursorGuides||[]).filter(r=>r.page!==guide.page||Math.abs(r.y-guide.y)>.005),guide];
+  prepareBoundaryRow(guide);
   return
  }
  state.cursorGuideCountPending=null;
  if(cursorDraft().length>=5000){toast('Rhythm Guide point limit reached. Remove a point first.');return}
  const guide=activeCursorGuide(g)||((state.cursorAlignment?.page===page&&!state.cursorAlignment.explicit)?state.cursorAlignment:null);
  if(!guide&&state.cursorAlignment?.explicit){toast('Click within a line guide or select Set line guide for a new row.');return}
+ const row=guide?{...g,y:guide.y}:g;if(!withinGeometry(row)){toast('Outside the line boundaries.');return}
  const planned=planCursorPoint(cursorDraft(),g,guide);
  if(!planned.ok){toast(planned.error);return}
  state.cursorAlignment=planned.alignment;
- if(!guide)state.cursorGuides=[...(state.cursorGuides||[]),{...planned.alignment,start:0,end:1}];
+ if(!guide)state.cursorGuides=[...(state.cursorGuides||[]),{...planned.alignment,...geometryBounds(planned.alignment)}];
  commitCursorDraft(planned.points,planned.index);
  cursorEditorStatus('Planned point #'+(planned.index+1)+' · timestamp pending. Other timings unchanged.');
 }
 function addSpacedCursorPoint(){
- if(state.role!=='director'||!state.cursorEdit||state.cursorPhase!=='placement'||state.savingSync||cursorLineMode||placementMultiMode||!cursorReady())return;
- const result=planSpacedCursorPoint(cursorDraft(),state.cursorAlignment,Number($('cursorSpacing').value));
+ if(state.role!=='director'||!state.cursorEdit||state.cursorPhase!=='placement'||state.savingSync||cursorLineMode||state.boundaryPick||placementMultiMode||!cursorReady())return;
+ const result=planSpacedCursorPoint(cursorDraft(),state.cursorAlignment?{...state.cursorAlignment,...geometryBounds(state.cursorAlignment)}:null,Number($('cursorSpacing').value));
  if(!result.ok){cursorEditorStatus(result.error);toast(result.error);return}
  state.cursorAlignment=result.alignment;commitCursorDraft(result.points,result.index);
  cursorEditorStatus('Planned point #'+(result.index+1)+' · position saved in draft, timestamp pending.');
@@ -550,6 +615,7 @@ function clearCursorPoints(){if(state.role==='director'&&state.cursorEdit&&!stat
 async function saveCursorPoints(){
  if(state.role!=='director'||state.savingSync||!state.cursorDirty||state.dirty||state.markerEdit||!cursorReady())return;
  const validated=validateCursorDraft(cursorDraft(),duration(),state.doc.numPages);if(!validated.ok){cursorEditorStatus(validated.error);toast(validated.error);return}
+ if(!state.cursorShiftPending&&boundsConflict(cursorBounds(),cursorDraft())>=0){toast('Some balls are outside the saved boundaries. Reposition them or adjust the boundaries before saving.');return}
  if(state.cursorRhythmNeedsGenerate){toast('Generate the edited rhythm timings before saving.');return}
  let points=validated.points;const id=state.track.id,source=state.track,pdfId=state.pdf.id;
  if(!state.cursorShiftPending&&state.cursorRhythmConfig?.repeats?.length){const r=rhythmResult();if(!r.ok){toast(r.error);return}points=r.playbackPoints.map(({time,page,x,y})=>({time,page,x,y}))}
@@ -850,6 +916,7 @@ function openEmptyPlayer(){
 }
 function nav(which,loadManagement=true){if(which==='player')return openEmptyPlayer();if(state.savingSync){toast('Wait for sync saving to finish.');return}if(!confirmLeave())return false;if(['accounts','students','assignments'].includes(which)&&!management.allowed(which))return false;const returning=state.view==='player'&&which==='library';const master=returning&&state.role==='director'&&!state.local&&state.syncedMasterId===state.track?.id?state.catalogue.byId.get(state.syncedMasterId):null;const rhythm=!!state.syncedMasterRhythm;showView(which);if(returning)renderLibrary();if(master){bulkSync.reviewAfterSave(master,matchingVersions(master,state.catalogue),rhythm)}if(loadManagement&&['accounts','students','assignments'].includes(which))management.open(which);return true}
 $('navHome').onclick=()=>nav('home');$('navLibrary').onclick=()=>nav('library');$('navPlayer').onclick=()=>nav('player');$('connectDrive').onclick=()=>connectDrive();$('homeConnect').onclick=()=>state.authSession&&authClient.session?nav('library'):connectDrive();$('teacherGoogle').onclick=()=>{};$('navAccounts').onclick=()=>nav('accounts');$('navStudents').onclick=()=>nav('students');$('navAssignments').onclick=()=>nav('assignments');$('disconnect').onclick=()=>{if(state.savingSync){toast('Wait for saving to finish.');return}if(confirmLeave())disconnect()};$('localButton').onclick=localDialog;$('libLocal').onclick=localDialog;$('refreshLibrary').onclick=()=>{if(state.token||state.authSession)loadCatalogue().catch(e=>toast(e.message));else connectDrive()};$('search').oninput=songLibrary.scheduleSearch;$('instrument').onchange=renderLibrary;$('backToLibrary').onclick=()=>nav('library');
+$('cursorGlobalBounds').onclick=()=>beginBoundaryPick('global-start');$('cursorGlobalRow').onclick=()=>beginBoundaryPick('global-row');$('cursorCancelBounds').onclick=cancelBoundaryPick;$('cursorResetGlobal').onclick=()=>{if(placementAllowed()&&updateBoundary('global',null,null))cursorEditorStatus('Global boundaries cleared. Line overrides are kept.')};$('cursorResetLine').onclick=clearCurrentLineBoundary;
 $('cursorGroupMulti').onclick=togglePlacementMulti;$('cursorGroupDeselect').onclick=deselectPlacement;$('cursorGroupApply').onclick=applyGroupSpacing;$('cursorGroupGap').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();applyGroupSpacing()}};
 $('cursorRhythmMulti').onclick=()=>rhythmMultiMode?resetRhythmMulti():toggleRhythmMulti();$('cursorRhythmChoose').onclick=applySelectedRhythm;$('cursorRhythmDeselect').onclick=resetRhythmMulti;
 $('cursorCopyLine').onclick=beginCopyLine;$('cursorPasteLine').onclick=beginPasteLine;$('cursorCancelLine').onclick=cancelLinePick;$('cursorGuideFill').onclick=fillGuideCount;$('cursorGuideSkip').onclick=cancelGuideCount;$('cursorGuideCount').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();fillGuideCount()}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancelGuideCount()}};
