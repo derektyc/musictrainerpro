@@ -30,17 +30,19 @@ assert.equal(cursorTrailAt(points,1.1).length,0);assert.equal(cursorTrailAt(poin
 const source=fs.readFileSync(new URL('./beta-app.mjs',import.meta.url),'utf8');
 let removed=0,reduced=false;
 class E{constructor(){this.style={};this.isConnected=false;this.children=[];this.classList={toggle(){}};this.textContent=''}
+ getBoundingClientRect(){return {width:1000,height:1000}}
  setAttribute(){} append(e){if(e.parent)e.parent.children=e.parent.children.filter(x=>x!==e);e.parent=this;this.children.push(e);e.isConnected=true}
  remove(){if(this.parent)this.parent.children=this.parent.children.filter(x=>x!==this);if(this.isConnected)removed++;this.isConnected=false}
 }
 let now=0;const page1=new E(),page2=new E(),state={doc:{},track:{},pdf:{},markers:[{}],cursorPoints:points,cursorTimedDraft:[],rate:1,pages:new Map([[1,{div:page1}],[2,{div:page2}]])},audioEl={paused:false,seeking:false,playbackRate:1},prefs={cursor:true},button=new E();
-const ctx=vm.createContext({cursorPoseAt,cursorTrailAt,state,audioEl,prefs,position:()=>now,canPlay:()=>true,$:()=>button,node:()=>new E(),matchMedia:()=>({matches:reduced})});
+const ctx=vm.createContext({cursorPoseAt,cursorTrailAt,state,audioEl,prefs,position:()=>now,canPlay:()=>true,$:()=>button,node:(_,__,cls)=>Object.assign(new E(),{cls}),matchMedia:()=>({matches:reduced})});
 const start=source.indexOf('let lineCursorElement='),end=source.indexOf('function toggleScoreCursor',start);vm.runInContext(source.slice(start,end),ctx);
 const update=t=>{now=t;ctx.updateScoreCursor()};
 update(.9);assert.equal(page1.children.length,0);
 update(1);const dot=page1.children[0];assert(dot);
 update(1.77);assert.equal(page1.children[0],dot);assert.match(dot.style.left,/27.5%/);assert.match(dot.style.transform,/translateY\(-3[0-6]/);
-update(1.81);assert(page1.children.length>1,'trail nodes appended');
+update(1.81);assert(page1.children.length>1,'trail line segments appended');
+const segs=page1.children.slice(1);assert(segs.every(e=>e.cls==='pdf-cursor-trail-line'&&/rotate\(/.test(e.style.transform)&&parseFloat(e.style.width)>0&&parseFloat(e.style.height)<3),'only thin line segments trail the ball');assert(Number(segs[0].style.opacity)>=Number(segs.at(-1).style.opacity));
 update(2);assert.match(dot.style.left,/35%/);assert.equal(dot.style.transform,'translate(-50%, -50%) translateY(0px)');
 update(2.04);assert.notEqual(dot.style.transform,'translate(-50%, -50%) translateY(0px)');
 update(2.08);assert.match(dot.style.left,/50%/);assert.equal(dot.style.transform,'translate(-50%, -50%) translateY(0px)');
