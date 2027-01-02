@@ -14,4 +14,5 @@ assert.equal(syncedTracks(catalogue,entries,'backing drums')[0].track.id,'2');
 assert.equal(syncedTracks(catalogue,entries,'unassigned').length,0);
 assert.equal(syncedTracks(catalogue,entries,'unmapped').length,0);
 assert.equal(syncedTracks(catalogue,{...entries,2:{pdfId:'p',markers:[]}},'backing').length,0);
+assert.equal(syncedTracks(catalogue,{...entries,3:{pdfId:'p',markers:[],cursorPoints:[{time:1,page:1,x:.1,y:.2}]}},'unmapped').length,1);
 console.log('Synced track eligibility and search tests passed');

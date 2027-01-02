@@ -62,10 +62,10 @@ const sync=(entry,pdf='pdf0000')=>librarySyncStatus(testTrack,pdf,cat,entry?{aud
 assert.deepEqual(sync(null),{scroll:true,cursor:false});
 assert.deepEqual(sync({pdfId:'pdf0000',markers:savedMarker,cursorPoints:savedCursor}),{scroll:true,cursor:true});
 assert.deepEqual(sync({pdfId:'pdf0000',markers:savedMarker,cursorPoints:[]}),{scroll:true,cursor:false});
-assert.deepEqual(sync({pdfId:'pdf0000',markers:[],cursorPoints:savedCursor}),{scroll:false,cursor:true});
+assert.deepEqual(sync({pdfId:'pdf0000',markers:[],cursorPoints:savedCursor}),{scroll:true,cursor:true});
 assert.deepEqual(sync({pdfId:'pdf0000',markers:[]}),{scroll:false,cursor:false});
 assert.deepEqual(sync({pdfId:'pdf0000',markers:savedMarker,cursorPoints:savedCursor},'pdf0001'),{scroll:false,cursor:false});
 assert.deepEqual(sync({pdfId:'pdf0000',markers:savedMarker,cursorPoints:savedCursor},''),{scroll:false,cursor:false});
 assert.deepEqual(sync({pdfId:'pdf0001',markers:savedMarker,cursorPoints:savedCursor}),{scroll:true,cursor:false});
 assert.deepEqual(sync({pdfId:'pdf0000',markers:savedMarker,cursorPoints:[{time:null,page:1,x:.2,y:.3}]}),{scroll:true,cursor:false});
-console.log('PASS: independent scroll/cursor badges, matching PDF, explicit clear, legacy fallback and invalid cursor protection.');
+console.log('PASS: unified scroll/cursor badges, matching PDF, explicit clear, legacy fallback and invalid cursor protection.');

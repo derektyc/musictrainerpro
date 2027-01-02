@@ -51,7 +51,7 @@ state.cursorEdit=false;state.scrubbing=true;update(1.77);assert.match(dot.style.
 state.scrubbing=false;audioEl.playbackRate=1.5;update(1.655);assert.match(dot.style.left,/27.5%/);
 prefs.cursor=false;update(4);assert.equal(page1.children.length+page2.children.length,0);assert(removed>=1);
 assert.equal(state.cursorPoints,points);
-assert(source.includes("audioEl.addEventListener('seeking',resetCursorHop)"));assert(source.includes('else if(!audioEl.paused)updateScoreCursor()'));
+assert(source.includes("audioEl.addEventListener('seeking',resetCursorHop)"));assert(source.includes('else if(!audioEl.paused){updateScoreCursor();if(rhythmPlaybackRows().length)syncToTime(false)}'));
 console.log('PASS: smooth audio-clock landing, shallow quick hops, 50/100/150% rate, row hops/page snap, fading trail and reset, seek/pause/reduced-motion/editor guards, unchanged map');
 
 const rowReturn=[{time:10,page:1,x:.85,y:.22},{time:10.5,page:1,x:.15,y:.45}];
