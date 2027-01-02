@@ -1,3 +1,4 @@
+import * as dottedMeta from './beta-dotted-metadata.mjs';
 import * as volta from './beta-volta-metadata.mjs';
 import * as meter from './beta-score-meter.mjs';
 import * as bounds from './beta-cursor-bounds.mjs';
@@ -5,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import * as plan from './beta-cursor-plan.mjs';
-import {RHYTHM_VALUES,calculateRhythmTimes,rhythmNotation,rhythmPlan,restoreRhythmPlan,shiftRhythmPlan,fitRhythmTempo,repeatOrder,isAlternateRepeat} from './beta-cursor-rhythm.mjs';
+import {RHYTHM_VALUES,RHYTHM_CHOICES,rhythmChoice,DOTTED_QUARTER_TRIPLET,calculateRhythmTimes,rhythmNotation,rhythmPlan,restoreRhythmPlan,shiftRhythmPlan,fitRhythmTempo,repeatOrder,isAlternateRepeat} from './beta-cursor-rhythm.mjs';
 import {cursorPoseAt,cursorTrailAt} from './beta-cursor-animation.mjs';
 const {createCursorDraft,planCursorPoint,setCursorDraftTime,moveCursorDraftPoint,validateCursorDraft}=plan;
 const saved=[{time:1,page:1,x:.2,y:.4},{time:3,page:1,x:.5,y:.4}];
@@ -32,7 +33,7 @@ const state={role:'director',view:'player',doc:{numPages:2},track:{id:'audio'},p
 const node=(tag,text,cls)=>Object.assign(new E(),{textContent:text,cls});
 const btn=(label,onclick)=>Object.assign(new E(),{textContent:label,onclick});
 const boundsStorage=new Map();const localStorage={getItem:k=>boundsStorage.get(k)||null,setItem:(k,v)=>boundsStorage.set(k,v),removeItem:k=>boundsStorage.delete(k)};
-const vmctx=vm.createContext({...plan,...bounds,...meter,...volta,localStorage,RHYTHM_VALUES,calculateRhythmTimes,rhythmNotation,rhythmPlan,restoreRhythmPlan,shiftRhythmPlan,fitRhythmTempo,repeatOrder,isAlternateRepeat,cursorPoseAt,cursorTrailAt,state,$,document,audioEl,score:new E(),node,btn,field:()=>new E(),text:(id,t)=>$(id).textContent=t,canPlay:()=>true,position:()=>audioEl.currentTime,duration:()=>20,clamp:(v,a,b)=>Math.max(a,Math.min(b,v)),prefs:{cursor:true},cancelCount(){},cancelJump(){},syncToTime(){sync++},renderCursorStartMarker(){},renderTimelineMarkers(){},updateControls(){},updateLoopUI(){},toast:m=>toasts.push(m),setDrawMode(){},confirm:()=>true,seekTo(){},handleMarkerKey:()=>false,markerDigits:'',clearMarkerDigits(){},isInkUndoShortcut:()=>false,inkUndoHold:{stop(){}}});
+const vmctx=vm.createContext({...plan,...bounds,...meter,...volta,...dottedMeta,localStorage,RHYTHM_VALUES,RHYTHM_CHOICES,rhythmChoice,DOTTED_QUARTER_TRIPLET,calculateRhythmTimes,rhythmNotation,rhythmPlan,restoreRhythmPlan,shiftRhythmPlan,fitRhythmTempo,repeatOrder,isAlternateRepeat,cursorPoseAt,cursorTrailAt,state,$,document,audioEl,score:new E(),node,btn,field:()=>new E(),text:(id,t)=>$(id).textContent=t,canPlay:()=>true,position:()=>audioEl.currentTime,duration:()=>20,clamp:(v,a,b)=>Math.max(a,Math.min(b,v)),prefs:{cursor:true},cancelCount(){},cancelJump(){},syncToTime(){sync++},renderCursorStartMarker(){},renderTimelineMarkers(){},updateControls(){},updateLoopUI(){},toast:m=>toasts.push(m),setDrawMode(){},confirm:()=>true,seekTo(){},handleMarkerKey:()=>false,markerDigits:'',clearMarkerDigits(){},isInkUndoShortcut:()=>false,inkUndoHold:{stop(){}}});
 vm.runInContext(src.slice(src.indexOf('let lineCursorElement'),src.indexOf('async function saveCursorPoints')),vmctx);
 vm.runInContext(src.slice(src.indexOf("document.addEventListener('keydown',e=>{"),src.indexOf("window.addEventListener('beforeunload'")),vmctx);
 vmctx.toggleCursorEdit();assert.deepEqual(state.cursorDraft,saved);assert(!state.cursorDirty&&state.cursorEdit&&audioEl.paused&&!state.auto);
@@ -47,7 +48,7 @@ press();assert.equal(state.cursorDraft[2].time,5);
 press();assert.equal(state.cursorDraft[3].time,null,'duplicate timestamp rejected');audioEl.currentTime=7;press();assert.equal(state.cursorDraft[3].time,7);assert(!$('cursorSave').disabled);
 assert.deepEqual(state.cursorPoints,saved,'saved mapping untouched until save');assert.deepEqual(state.markers,markers);
 vmctx.toggleCursorEdit();assert(!state.cursorEdit&&state.cursorDirty);assert.equal(state.cursorDraft[3].time,7);vmctx.toggleCursorEdit();assert.equal(state.cursorDraft[3].time,7,'draft preserved when closing and reopening');
-assert(src.includes('const validated=validateCursorDraft(cursorDraft(),duration(),state.doc.numPages);if(!validated.ok)'));
+assert(src.includes('validateCursorDraft(cursorDraft(),duration(),state.doc.numPages);if(!validated.ok)'));
 console.log('PASS: draft layout alignment/order, timing bounds and duplicate protection; real app handlers preserve saved mapping, phase changes and pending draft, disable loop, T respects input/repeat/seek, only timed draft can save, sync lines unchanged');
 
 // Equal spacing follows the last point of the active staff row, not the
@@ -120,7 +121,7 @@ const cfg={bpm:90,start:2,defaultBeats:1};const timedMap=calculateRhythmTimes(sa
 state.cursorPoints=validateCursorDraft(timedMap,20,2).points;state.cfg={cursorRhythm:rhythmPlan(timedMap,cfg)};
 vmctx.toggleCursorEdit();assert.equal(state.cursorPhase,'rhythm');assert.equal(state.cursorRhythmConfig.bpm,90);assert.equal(state.cursorDraft[0].rhythmBeats,.5);assert.equal(state.cursorDraft[1].rhythmRest,true);
 let direct=state.pages.get(1).div.children.find(x=>x.attrs['aria-label']?.startsWith('Edit rhythm point 1'));assert(direct);direct.onclick({stopPropagation(){}});assert(!$('rhythmPalette').hidden);
-const paletteGrid=$('rhythmPalette').children.find(x=>x.cls==='rhythm-palette-grid');assert.equal(paletteGrid.children.length,RHYTHM_VALUES.length);
+const paletteGrid=$('rhythmPalette').children.find(x=>x.cls==='rhythm-palette-grid');assert.equal(paletteGrid.children.length,RHYTHM_CHOICES.length);
 const quarter=paletteGrid.children.find(x=>x.attrs['aria-label']==='Quarter (1) note');quarter.onclick();
 assert.equal(state.cursorDraft[0].rhythmBeats,1);assert($('cursorSave').disabled);vmctx.generateRhythmTiming();assert.equal(state.cursorDraft[1].time,2.666667);assert(!$('cursorSave').disabled);
 console.log('PASS: click on score glyph opens palette, selects duration and requires regenerated timing; saved 90 BPM/mixed notation restores.');
@@ -131,7 +132,7 @@ const copySource=[{time:1,page:1,x:.2,y:.4,rhythmBeats:1,rhythmRest:false},{time
 const line=plan.copyCursorLine(copySource,1);assert(line.ok);assert.equal(line.beats.length,3);assert(Math.abs(line.beats[1].fraction-.25)<1e-8);
 const insertedLine=plan.pasteCursorLine(copySource,line,{page:2,x:.1,y:.3},{page:2,x:.5,y:.3},[{first:0,last:2,plays:2}]);assert(insertedLine.ok);
 assert.deepEqual(insertedLine.points.slice(3,6).map(({x,y,page,time,rhythmBeats,rhythmRest,rhythmTempo})=>[x,y,page,time,rhythmBeats,rhythmRest,rhythmTempo]),[[.1,.3,2,null,1,false,null],[.2,.3,2,null,.5,true,null],[.5,.3,2,null,2,false,null]]);
-assert.deepEqual(insertedLine.points.slice(0,3),copySource.slice(0,3));assert.deepEqual(insertedLine.points.at(-1),copySource.at(-1));assert.deepEqual(insertedLine.repeats,[{first:0,last:2,plays:2}]);assert(!plan.pasteCursorLine(copySource,line,{page:1,x:.1,y:.4},{page:1,x:.9,y:.4}).ok);assert(!plan.pasteCursorLine(copySource,line,{page:1,x:.1,y:.7},{page:2,x:.9,y:.7}).ok);assert(!plan.pasteCursorLine(copySource,line,{page:1,x:.1,y:.7},{page:1,x:.9,y:.7},[{first:0,last:3,plays:2}]).ok);
+assert.deepEqual(insertedLine.points.slice(0,3),copySource.slice(0,3));assert.deepEqual(insertedLine.points.at(-1),copySource.at(-1));assert.deepEqual(insertedLine.repeats,[{first:0,last:2,plays:2}]);assert(!plan.pasteCursorLine(copySource,line,{page:1,x:.1,y:.4},{page:1,x:.9,y:.4}).ok);assert(!plan.pasteCursorLine(copySource,line,{page:1,x:.1,y:.7},{page:2,x:.9,y:.7}).ok);assert.deepEqual(plan.pasteCursorLine(copySource,line,{page:1,x:.1,y:.7},{page:1,x:.9,y:.7},[{first:0,last:3,plays:2}]).repeats,[{first:0,last:6,plays:2}]);
 assert.deepEqual(plan.pasteCursorLine(copySource,line,{page:1,x:.1,y:.1},{page:1,x:.9,y:.1},[{first:0,last:2,plays:2}]).repeats,[{first:3,last:5,plays:2}]);
 const one=plan.copyCursorLine([copySource[0]],0);assert.equal(plan.pasteCursorLine([],one,{page:2,x:.8,y:.5},{page:2,x:.2,y:.5}).points[0].x,.2);
 // Actual editor handlers: mode selection, copy by clicking source point,
@@ -364,3 +365,84 @@ vmctx.repairSelectedRow();assert.deepEqual(state.cursorDraft.map(p=>p.x),[.1,.3,
 assert.deepEqual(state.cursorDraft.map(({x,y,...p})=>p),scrambled.map(({x,y,...p})=>p));
 assert(html.includes('id="cursorRepairRow"'));
 console.log('PASS: jittered same-row insertion, drag crossing prevention, and real row repair preserves identities and times.');
+
+// v1.13: ordinary + alternate repeats remain attached to stable point identity
+// after placement edits, explicit renumbering and insertion/paste/deletion.
+const route=[{first:1,firstEnding:3,secondEnding:5,last:5,plays:2},{first:7,last:8,plays:2}];
+const routeCfg={bpm:120,start:0,defaultBeats:1,repeats:route};
+const navPoints=Array.from({length:10},(_,i)=>({page:i<5?1:2,x:.1+(i%5)*.15,y:i<5?.2:.6,rhythmBeats:1,rhythmRest:i===4}));
+const navGenerated=calculateRhythmTimes(navPoints,{...routeCfg,duration:20}).points;
+Object.assign(state,{role:'director',cursorEdit:true,cursorPhase:'rhythm',cursorDraft:structuredClone(navGenerated),cursorRhythmConfig:structuredClone(routeCfg),cursorRhythmNeedsGenerate:false,cursorDirty:false,cursorSelected:1,markerEdit:false,dirty:false,savingSync:false,cursorGuides:[],cursorAlignment:null,cursorGuideCountPending:null});
+vmctx.setCursorPass('placement');assert.equal(state.cursorPhase,'placement');assert($('cursorTiming').disabled);
+vmctx.setCursorPass('timing');assert.equal(state.cursorPhase,'placement');assert.match(toasts.at(-1),/Manual timing/);
+const beforeGeometry=structuredClone(state.cursorDraft);
+const anchorDot=state.pages.get(1).div.children.find(e=>e.dataset.point==='2'),anchorDrag={};
+anchorDot.addEventListener=(k,f)=>anchorDrag[k]=f;anchorDot.removeEventListener=k=>delete anchorDrag[k];anchorDot.setPointerCapture=()=>{};
+vmctx.dragCursorDot(anchorDot,{button:0,clientX:250,clientY:200,pointerId:11,preventDefault(){},stopPropagation(){}},1);
+anchorDrag.pointermove({clientX:280,clientY:200,altKey:false});anchorDrag.pointerup({stopPropagation(){}});
+assert.equal(state.cursorDraft[1].x,.28);assert.deepEqual(state.cursorDraft.map(({x,...p})=>p),beforeGeometry.map(({x,...p})=>p));
+assert.deepEqual(state.cursorRhythmConfig.repeats,route);assert(!state.cursorRhythmNeedsGenerate);assert(!$('cursorSave').disabled);
+// Explicit page edits keep numbering and time; pure helper verifies no reorder.
+const farMove=plan.moveCursorGeometryOnly(state.cursorDraft,1,{page:2,x:.1,y:.1});assert(farMove.ok);assert.equal(farMove.index,1);assert.equal(farMove.points[1].page,2);assert.equal(farMove.points[1].time,state.cursorDraft[1].time);
+vm.runInContext('cursorSuppressClickUntil=0',vmctx);
+vmctx.addCursorPoint({clientX:460,clientY:200},1);
+assert.equal(state.cursorDraft.length,11);
+assert.deepEqual(state.cursorRhythmConfig.repeats,[{first:1,firstEnding:4,secondEnding:6,last:6,plays:2},{first:8,last:9,plays:2}]);
+assert(state.cursorRhythmNeedsGenerate);assert($('cursorSave').disabled);
+const insertedIndex=state.cursorDraft.findIndex(p=>p.time===null);assert.equal(insertedIndex,3);
+vmctx.confirm=()=>{throw Error('Deletion of an unanchored ball must not ask to remove a repeat')};
+const insertedDot=state.pages.get(1).div.children.find(e=>e.dataset.point===String(insertedIndex+1));
+insertedDot.oncontextmenu({preventDefault(){},stopPropagation(){}});
+assert.equal(state.cursorDraft.length,10);assert.deepEqual(state.cursorRhythmConfig.repeats,route);
+vmctx.confirm=()=>true;
+vmctx.beginCopyLine();vmctx.pickCopyLine(1);vmctx.beginPasteLine();
+vmctx.handleLinePick({clientX:100,clientY:400},1);vmctx.handleLinePick({clientX:800,clientY:400},1);vmctx.cancelLinePick();
+assert.equal(state.cursorDraft.length,15);
+assert.deepEqual(state.cursorRhythmConfig.repeats,[{first:1,firstEnding:3,secondEnding:10,last:10,plays:2},{first:12,last:13,plays:2}]);
+assert(state.cursorRhythmNeedsGenerate);
+vmctx.movePlannedCursor(1,2);
+assert.equal(state.cursorRhythmConfig.repeats[0].first,2); // stable original start follows explicit reorder
+const priorFailed=structuredClone(state.cursorDraft),priorRoutes=structuredClone(state.cursorRhythmConfig.repeats);
+vmctx.movePlannedCursor(2,3); // would cross the ending anchor: reject atomically
+assert.deepEqual(state.cursorDraft,priorFailed);assert.deepEqual(state.cursorRhythmConfig.repeats,priorRoutes);
+const firstEndingIndex=state.cursorRhythmConfig.repeats[0].firstEnding;
+vmctx.confirm=()=>false;
+assert(!vmctx.deletePlannedCursor(firstEndingIndex));assert.deepEqual(state.cursorDraft,priorFailed);assert.deepEqual(state.cursorRhythmConfig.repeats,priorRoutes);
+let promptText='';vmctx.confirm=t=>(promptText=t,true);
+assert(vmctx.deletePlannedCursor(firstEndingIndex));assert.match(promptText,/remove only/);assert.equal(state.cursorRhythmConfig.repeats.length,1);
+assert.deepEqual(state.cursorRhythmConfig.repeats,[{first:11,last:12,plays:2}]);assert(state.cursorRhythmNeedsGenerate);
+vmctx.setCursorPass('rhythm');vmctx.generateRhythmTiming();assert(!state.cursorRhythmNeedsGenerate);assert(!$('cursorSave').disabled);
+
+// Jump anchors share the remapper. A missing jump anchor fails until the
+// requested scoped removal is explicit; independent repeat survives.
+const sourceCoda={repeats:[{first:0,last:1,plays:2}],coda:{segno:2,toCoda:3,ds:5,coda:7}};
+const oldSource=Array.from({length:8},(_,i)=>({id:i})),nextSource=[...oldSource.slice(0,3),{id:'new'},...oldSource.slice(3)];
+assert.deepEqual(plan.remapCursorStructure(sourceCoda,plan.cursorIdentityMap(oldSource,nextSource),9).coda,{segno:2,toCoda:4,ds:6,coda:8});
+const withoutSegno=oldSource.filter((_,i)=>i!==2),mapping=plan.cursorIdentityMap(oldSource,withoutSegno);
+assert(!plan.remapCursorStructure(sourceCoda,mapping,7).ok);
+assert.deepEqual(plan.remapCursorStructure(sourceCoda,mapping,7,{removeCoda:true}),{ok:true,repeats:sourceCoda.repeats,coda:null});
+console.log('PASS: repeat-aware placement, geometry/timing preservation, insert/delete/paste stable anchors, explicit reorder guard, narrowly scoped anchor removal, manual timing lock, regenerated saving and D.S. anchor remap.');
+
+// Dotted-quarter triplet uses a distinct glyph but the same quarter-beat duration.
+Object.assign(state,{cursorDraft:[{page:1,x:.2,y:.2,time:1,rhythmBeats:null},{page:1,x:.4,y:.2,time:1.5,rhythmBeats:1}],cursorRhythmConfig:{bpm:120,start:1,defaultBeats:1},cursorEdit:true,cursorPhase:'rhythm',cursorDirty:false,cursorRhythmNeedsGenerate:false,cursorRepeatPick:null});
+vmctx.renderCursorPoints();
+let tripletDot=state.pages.get(1).div.children.find(x=>x.attrs['aria-label']?.startsWith('Edit rhythm point 1'));
+tripletDot.onclick({stopPropagation(){}});
+let tripletOption=$('rhythmPalette').children.find(x=>x.cls==='rhythm-palette-grid').children.find(x=>x.attrs['aria-label']==='Dotted quarter triplet (1 beat) note');
+assert(tripletOption);assert(tripletOption.innerHTML.includes('>3</text>'));assert(tripletOption.innerHTML.includes('cx="22"'));
+tripletOption.onclick();assert.equal(state.cursorDraft[0].rhythmBeats,1);assert.equal(state.cursorDraft[0].rhythmNotationKind,DOTTED_QUARTER_TRIPLET);
+vmctx.generateRhythmTiming();assert.equal(state.cursorDraft[1].time,1.5);
+vmctx.updateRhythmConfig('defaultBeats',DOTTED_QUARTER_TRIPLET);assert.equal(state.cursorRhythmConfig.defaultBeats,1);
+vmctx.setRhythmPoint(1,{rhythmBeats:1});assert.equal(state.cursorDraft[1].rhythmNotationKind,null);
+vmctx.generateRhythmTiming();
+const dottedPlan=rhythmPlan(state.cursorDraft,state.cursorRhythmConfig),dottedPoints=state.cursorDraft.map(({time,page,x,y})=>({time,page,x,y}));
+assert.equal(dottedPlan.values[0][0],1);assert(!JSON.stringify(dottedPlan).includes(DOTTED_QUARTER_TRIPLET));
+const context=vmctx.meterStorageContext();assert(dottedMeta.saveDottedMetadata(localStorage,context,dottedPlan,dottedPoints,state.cursorRhythmConfig,state.cursorDraft));
+state.cursorPoints=dottedPoints;state.cfg={cursorRhythm:dottedPlan};state.cursorDraft=null;state.cursorEdit=false;state.cursorDirty=false;
+vmctx.toggleCursorEdit();assert.equal(state.cursorDraft[0].rhythmNotationKind,DOTTED_QUARTER_TRIPLET);assert.equal(state.cursorRhythmConfig.defaultNotationKind,DOTTED_QUARTER_TRIPLET);assert.notEqual(state.cursorDraft[1].rhythmNotationKind,DOTTED_QUARTER_TRIPLET);
+const copiedDotted=plan.copyCursorLine(state.cursorDraft,0);assert(copiedDotted.ok);assert.equal(copiedDotted.beats[0].rhythmNotationKind,DOTTED_QUARTER_TRIPLET);
+const pastedDotted=plan.pasteCursorLine(state.cursorDraft,copiedDotted,{page:2,x:.1,y:.3},{page:2,x:.8,y:.3});assert(pastedDotted.ok);assert(pastedDotted.points.some(p=>p.page===2&&p.rhythmNotationKind===DOTTED_QUARTER_TRIPLET));
+const shiftedDotted=dottedPoints.map(p=>({...p,time:p.time+2}));const shiftedDottedPlan=shiftRhythmPlan(dottedPlan,shiftedDotted,2);
+assert.equal(dottedMeta.restoreDottedMetadata(localStorage,context,shiftedDottedPlan,shiftedDotted,restoreRhythmPlan(shiftedDottedPlan,shiftedDotted)).draft[0].rhythmNotationKind,DOTTED_QUARTER_TRIPLET);
+assert(rhythmNotation(1,true,DOTTED_QUARTER_TRIPLET).svg.includes('>3</text>'));
+console.log('PASS: dotted triplet actual palette selection, distinct note/rest glyph, numeric quarter-beat timing, default inheritance, explicit quarter override, copied line, save/reopen and shifted version metadata.');

@@ -604,3 +604,12 @@ input::placeholder,textarea::placeholder{color:#ae9aa7}
 
 /* Distinct first/second-ending anchors during Rhythm Guide editing. */
 .pdf-rhythm-notation.first-ending{outline:2px solid #f59e0b;outline-offset:2px;border-radius:4px}.pdf-rhythm-notation.second-ending{outline:2px solid #22d3ee;outline-offset:2px;border-radius:4px}
+
+/* Rhythm Guide copying no longer contains a delay field. */
+.bulk-cursor-copy-row{grid-template-columns:auto minmax(110px,1fr) minmax(90px,130px) auto}
+@media(max-width:650px){.bulk-cursor-copy-row{grid-template-columns:auto minmax(80px,1fr) 80px}.bulk-cursor-copy-row>.tiny:last-of-type{grid-column:2/3}.bulk-cursor-copy-row button{grid-column:3}}
+
+/* v1.13 · Identify navigation-anchored balls while editing geometry. */
+.pdf-cursor-draft.rhythm-anchor-ball{box-shadow:0 0 0 2px #facc15,0 0 0 4px #1118}
+
+.pdf-rhythm-notation.coda-anchor{outline:2px solid #a78bfa;outline-offset:2px;border-radius:4px}.pdf-rhythm-notation.coda-anchor:after{content:attr(data-coda-label);position:absolute;left:50%;bottom:100%;transform:translateX(-50%);white-space:nowrap;padding:1px 4px;border-radius:3px;background:#35225a;color:#fff;font-size:10px;font-weight:700;pointer-events:none}.pdf-cursor-draft.coda-skipped{opacity:.45}
