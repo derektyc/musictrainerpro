@@ -62,7 +62,7 @@ export function librarySyncStatus(track,pdfId,catalogue,entries){
  const pro=entries?.[track.id],mapping=pro?.pdfId===pdfId?pro:track.linkedPdf===pdfId?track.legacy:null;
  const scroll=Array.isArray(mapping?.markers)&&mapping.markers.length>0;
  const cursor=Array.isArray(mapping?.cursorPoints)&&mapping.cursorPoints.some(p=>p&&Number.isFinite(p.time)&&p.time>=0&&Number.isInteger(p.page)&&p.page>=1&&Number.isFinite(p.x)&&p.x>=0&&p.x<=1&&Number.isFinite(p.y)&&p.y>=0&&p.y<=1);
- return {scroll,cursor};
+ return {scroll:scroll||cursor,cursor};
 }
 function bytes(n){n=Number(n)||0;return n>=1e9?(n/1e9).toFixed(1)+' GB':n>=1e6?(n/1e6).toFixed(1)+' MB':Math.ceil(n/1024)+' KB'}
 function el(tag,s,cls){const n=document.createElement(tag);if(s!=null)n.textContent=s;if(cls)n.className=cls;return n}
@@ -126,8 +126,8 @@ export function createSongLibrary(ctx){
  if(['director','teacher'].includes(state.role)&&state.authSession)main.push(button('Assign',()=>assignResource(f)));if(state.role==='director'&&state.authSession)main.push(button('Download',()=>downloadResource(f)));let div=row(e,f.kind==='audio'?'♫':'▤',f.name,meta,main,f.kind==='audio'?[button('Instrument',()=>editMeta(e,'instrument')),button('Version',()=>editMeta(e,'trackType'))]:[]);if(select){
  const badges=el('div',null,'library-sync-badges');
  const update=()=>{const status=librarySyncStatus(f,select.value,state.catalogue,state.pro.entries);
-  const scroll=el('span',status.scroll?'✓ Scrolling synced':'○ Scrolling not synced','library-sync-badge '+(status.scroll?'mapped':'unmapped'));
-  const cursor=el('span',status.cursor?(status.scroll?'✓ Rhythm synced':'○ Rhythm Guide mapped · needs scrolling sync'):'○ Rhythm not synced','library-sync-badge '+(status.cursor&&status.scroll?'mapped':'unmapped'));
+  const scroll=el('span',status.cursor?'✓ Scrolling via Rhythm Guide':status.scroll?'✓ Legacy scrolling synced':'○ Scrolling not synced','library-sync-badge '+(status.scroll?'mapped':'unmapped'));
+  const cursor=el('span',status.cursor?'✓ Rhythm synced':'○ Rhythm not synced','library-sync-badge '+(status.cursor&&status.scroll?'mapped':'unmapped'));
   badges.replaceChildren(scroll,cursor);
  };
  div.querySelector('.library-row-detail').append(badges);select.addEventListener('change',update);update();

@@ -1,3 +1,4 @@
+import {rhythmLineMarkers} from './beta-rhythm-scroll.mjs?v=1.7';
 import {shiftRhythmPlan} from './beta-cursor-rhythm.mjs?v=1.1';
 import {shiftCursorPoints,normaliseCursorPoints,cursorReuseOffset} from './beta-cursor.mjs?v=20261231-23';
 import {songIdentity,audioFeatures,estimateOffset,shiftMapping} from './beta-sync-reuse.mjs?v=1.1';
@@ -10,7 +11,8 @@ export function sameSong(a,b){
 export function matchingVersions(track,catalogue){return (catalogue.audio||[]).filter(t=>sameSong(track,t));}
 export function sourceMapping(track,catalogue,entries){
  const direct=entries?.[track.id];
- if(direct?.pdfId&&direct.markers?.length&&catalogue.byId.get(direct.pdfId)?.kind==='pdf')return direct;
+ if(direct?.pdfId&&catalogue.byId.get(direct.pdfId)?.kind==='pdf'&&(direct.markers?.length||normaliseCursorPoints(direct.cursorPoints).length))return direct;
+ if(direct?.pdfId===track.linkedPdf&&Array.isArray(direct?.markers))return null;
  if(track.linkedPdf&&!track.suggested&&track.legacy?.markers?.length&&catalogue.byId.get(track.linkedPdf)?.kind==='pdf')return {...track.legacy,pdfId:track.linkedPdf};
  return null;
 }
@@ -31,27 +33,27 @@ export function manualCandidates(catalogue,excluded,query='',limit=40){
 }
 export function proposeMapping(source,target,cfg,offset,knownDuration,confidence=null){
  if(!Number.isFinite(offset)||Math.abs(offset)>600)throw Error('Enter a valid delay between -600 and +600 seconds.');
- const original=normaliseMarkers(cfg.markers);if(!original.length)throw Error('Master has no saved sync markers.');
+ const legacy=normaliseMarkers(cfg.markers),original=legacy.length?legacy:rhythmLineMarkers(normaliseCursorPoints(cfg.cursorPoints));if(!original.length)throw Error('Master has no saved Rhythm Guide or scroll mapping.');
  const maxTime=Math.max(0,...original.map(m=>m.time),...(cfg.cursorPoints||[]).map(p=>p.time),Number(cfg.endTime)||0),maxPage=Math.max(1,...original.map(m=>m.page),Number(cfg.endPage)||1);
  // For a direct full-to-full copy no media download is needed. Preserve every
  // source marker; for manual offsets use an unbounded inferred end if undecoded.
  let duration=Number(knownDuration)||Math.max(.01,maxTime+Math.max(0,offset));
- const adjusted=shiftMapping({...cfg,startTime:Math.max(0,Number(cfg.startTime)||0),endTime:Math.max(Number(cfg.startTime)||0,Number(cfg.endTime)||maxTime)},offset,duration,maxPage);
+ const adjusted=shiftMapping({...cfg,markers:original,startTime:Math.max(0,Number(cfg.startTime)||0),endTime:Math.max(Number(cfg.startTime)||0,Number(cfg.endTime)||maxTime)},offset,duration,maxPage);
  if(adjusted.dropped)throw Error(adjusted.dropped+' marker(s) would fall outside the target audio. Review the delay.');
  if(adjusted.endTime<adjusted.startTime)throw Error('Shifted time range is invalid.');
  const cursor=cfg.cursorPoints?shiftCursorPoints(cfg.cursorPoints,offset,duration):null;if(cursor&&!cursor.ok)throw Error('Rhythm Guide point(s) would fall outside target audio. Review the delay.');
- return {pdfId:cfg.pdfId,markers:adjusted.markers,...(cursor?{cursorPoints:cursor.points,cursorRhythm:shiftRhythmPlan(cfg.cursorRhythm,cursor.points,offset)}:{}),startPage:adjusted.startPage,endPage:adjusted.endPage,startTime:adjusted.startTime,endTime:adjusted.endTime,updatedAt:new Date().toISOString(),derivedFrom:{sourceTrackId:source.id,sourceName:source.name,offsetSeconds:offset,method:confidence!==null?'audio-onset-alignment':'manual-offset',confidence}};
+ return {pdfId:cfg.pdfId,markers:legacy.length?adjusted.markers:[],...(cursor?{cursorPoints:cursor.points,cursorRhythm:shiftRhythmPlan(cfg.cursorRhythm,cursor.points,offset)}:{}),startPage:adjusted.startPage,endPage:adjusted.endPage,startTime:adjusted.startTime,endTime:adjusted.endTime,updatedAt:new Date().toISOString(),derivedFrom:{sourceTrackId:source.id,sourceName:source.name,offsetSeconds:offset,method:confidence!==null?'audio-onset-alignment':'manual-offset',confidence}};
 }
 // Cursor-only copies must never overwrite a target's scroll-sync mapping.
 export function proposeCursorCopy(sourceCfg,targetCfg,offset,knownDuration){
- if(!sourceCfg?.pdfId||targetCfg?.pdfId!==sourceCfg.pdfId||!targetCfg.markers?.length)throw Error('Target needs saved sync for the same PDF.');
+ if(!sourceCfg?.pdfId||targetCfg&&targetCfg.pdfId!==sourceCfg.pdfId)throw Error('Target must use the same PDF.');
  if(!Number.isFinite(offset)||Math.abs(offset)>600)throw Error('Enter a valid delay between -600 and +600 seconds.');
  const original=normaliseCursorPoints(sourceCfg.cursorPoints);
  if(!original.length)throw Error('Master has no saved Rhythm Guide points.');
- const end=Number(knownDuration)>0?Number(knownDuration):Number(targetCfg.endTime)>0?Number(targetCfg.endTime):Infinity;
+ const end=Number(knownDuration)>0?Number(knownDuration):Number(targetCfg?.endTime)>0?Number(targetCfg.endTime):Math.max(.01,Number(sourceCfg.endTime)||original.at(-1).time,original.at(-1).time)+Math.max(0,offset);
  const result=shiftCursorPoints(original,offset,end);
  if(!result.ok)throw Error('Rhythm Guide point(s) would fall outside target audio. Review the delay.');
- return {...targetCfg,cursorPoints:result.points,cursorRhythm:shiftRhythmPlan(sourceCfg.cursorRhythm,result.points,offset)};
+ return {...(targetCfg||{pdfId:sourceCfg.pdfId,markers:[],startPage:sourceCfg.startPage||1,endPage:sourceCfg.endPage||Math.max(...original.map(p=>p.page)),startTime:0,endTime:end}),cursorPoints:result.points,cursorRhythm:shiftRhythmPlan(sourceCfg.cursorRhythm,result.points,offset)};
 }
 export async function decodeFeatures(blob,signal){
  if(signal?.aborted)throw Error('Cancelled');
@@ -81,14 +83,14 @@ export function createBulkSync({state,authClient,fetchMedia,showDialog,closeDial
   function targetProblem(source,target,cfg,catalogue,entries,manual){
    const issue=eligibleTarget(source,target,cfg,catalogue,entries,{manual:manual||cursorOnly});
    if(issue)return issue;
-   if(cursorOnly&&((entries?.[target.id]?.pdfId===cfg.pdfId&&Array.isArray(entries[target.id].markers)&&!entries[target.id].markers.length)||mapping(target,catalogue,entries)?.pdfId!==cfg.pdfId))return 'Save scroll sync for the same PDF first';
+   if(cursorOnly&&mapping(target,catalogue,entries)?.pdfId&&mapping(target,catalogue,entries).pdfId!==cfg.pdfId)return 'Different saved PDF';
    return '';
   }
   if(!unique.length){if(!options.afterSave)toast('Select a synced audio track first.');return}
   if(unique.length>40){toast('Select at most 40 matching audio versions per batch.');return}
   let sources=unique.map(t=>({track:t,cfg:sourceMapping(t,state.catalogue,state.pro.entries)})).filter(x=>x.cfg&&(!cursorOnly||normaliseCursorPoints(x.cfg.cursorPoints).length)).sort((a,b)=>Number(songIdentity(b.track).version==='full')-Number(songIdentity(a.track).version==='full')||Number(!!a.cfg.derivedFrom)-Number(!!b.cfg.derivedFrom));
   if(!sources.length){toast(cursorOnly?'Select a track with saved Rhythm Guide points first.':'No selected version has saved sync markers yet. Sync one full track first.');return}
-  const master=E('select');master.setAttribute('aria-label','Master synced track');for(const x of sources)master.append(new Option(x.track.name+' · '+(cursorOnly?normaliseCursorPoints(x.cfg.cursorPoints).length+' Rhythm Guide points':x.cfg.markers.length+' markers'),x.track.id));
+  const master=E('select');master.setAttribute('aria-label','Master synced track');for(const x of sources)master.append(new Option(x.track.name+' · '+(cursorOnly?normaliseCursorPoints(x.cfg.cursorPoints).length+' Rhythm Guide points':(x.cfg.markers?.length||rhythmLineMarkers(normaliseCursorPoints(x.cfg.cursorPoints)).length)+' lines'),x.track.id));
   if(options.masterId&&sources.some(x=>x.track.id===options.masterId))master.value=options.masterId;else if(cursorOnly&&tracks.length===1&&sources.some(x=>x.track.id===tracks[0].id))master.value=tracks[0].id;
  const info=E('p',cursorOnly?'Choose a master with saved Rhythm Guide points, then select target tracks. Existing scroll sync is preserved. Matched timing offsets are suggested automatically; review or enter the delay for each track.':options.afterSave?'Master sync saved. Review the other versions below; automatic count-in detection starts now. Save one or all ready versions without reopening the player.':'Choose an already-synced master. Full-to-full mappings default to zero delay; backing tracks require detected or manually entered delays.','note');
   const summary=E('p','','tiny');summary.setAttribute('role','status');const rowsBox=E('div',null,'bulk-sync-rows');const actions=E('div',null,'actions');
@@ -112,7 +114,7 @@ export function createBulkSync({state,authClient,fetchMedia,showDialog,closeDial
    }
   }
   search.oninput=refreshPicker;
-  const needsDelay=(track)=>cursorOnly||ctx.manualIds.has(track.id)||initialOffset(ctx.source,track)===null;
+  const needsDelay=(track)=>cursorOnly?(!ctx.rows.find(r=>r.track.id===track.id)?.input.value):ctx.manualIds.has(track.id)||initialOffset(ctx.source,track)===null;
   function current(){return active===ctx&&!ctx.controller.signal.aborted&&state.role==='director'&&authClient.session&&state.account===ctx.account&&rowsBox.isConnected}
   function update(){let chosen=ctx.rows.filter(r=>r.check.checked&&!r.check.disabled),ready=chosen.filter(r=>r.input.value.trim()!==''&&r.input.validity.valid);
    summary.textContent=chosen.length+' selected · '+ready.length+' ready · '+ctx.rows.filter(r=>r.saved).length+' saved';
@@ -123,12 +125,12 @@ export function createBulkSync({state,authClient,fetchMedia,showDialog,closeDial
   function setup(){
    if(active!==ctx||ctx.saving)return;ctx.controller.abort();ctx.controller=new AbortController();ctx.analysing=false;
    const selected=sources.find(x=>x.track.id===master.value);ctx.source=selected.track;ctx.cfg=structuredClone(selected.cfg);ctx.sourceRevision=structuredClone(state.pro.entries[ctx.source.id]||null);ctx.rows=[];rowsBox.replaceChildren();
-   const masterRow=E('div',null,'bulk-sync-master');masterRow.append(E('b',ctx.source.name),E('span','Master · Synced ✓ · '+(cursorOnly?normaliseCursorPoints(ctx.cfg.cursorPoints).length+' Rhythm Guide points':ctx.cfg.markers.length+' markers'),'tiny'));rowsBox.append(masterRow);
+   const masterRow=E('div',null,'bulk-sync-master');masterRow.append(E('b',ctx.source.name),E('span','Master · Synced ✓ · '+(cursorOnly?normaliseCursorPoints(ctx.cfg.cursorPoints).length+' Rhythm Guide points':(ctx.cfg.markers?.length||rhythmLineMarkers(normaliseCursorPoints(ctx.cfg.cursorPoints)).length)+' lines'),'tiny'));rowsBox.append(masterRow);
    for(const track of unique)appendTrack(track);update();
   }
-  function appendTrack(track){if(track.id===ctx.source.id)return;const manual=ctx.manualIds.has(track.id),problem=targetProblem(ctx.source,track,ctx.cfg,state.catalogue,state.pro.entries,manual),existing=sourceMapping(track,state.catalogue,state.pro.entries),d=cursorOnly?cursorReuseOffset(ctx.source,ctx.cfg,track,existing):manual?null:initialOffset(ctx.source,track),hasCursor=!!normaliseCursorPoints(existing?.cursorPoints).length;
-    const row=E('div',null,'bulk-sync-row'),check=E('input');check.type='checkbox';check.setAttribute('aria-label','Include '+track.name);check.disabled=!!problem;check.checked=!problem&&(cursorOnly?!hasCursor:!existing);
-    const detail=E('div'),detailStatus=E('div',problem||(cursorOnly?(hasCursor?'Rhythm Guide saved ✓ · select explicitly to replace':'Scroll synced ✓ · no Rhythm Guide'):existing?'Synced ✓ · select explicitly to replace':'Not yet synced'),'tiny');detail.append(E('b',track.name),detailStatus);if(manual)detail.append(E('div','Manually added · '+(track.folder||'Root'),'tiny manual-track-label'));
+  function appendTrack(track){if(track.id===ctx.source.id)return;const manual=ctx.manualIds.has(track.id),problem=targetProblem(ctx.source,track,ctx.cfg,state.catalogue,state.pro.entries,manual),existing=sourceMapping(track,state.catalogue,state.pro.entries),d=cursorOnly?(cursorReuseOffset(ctx.source,ctx.cfg,track,existing)??(!manual?initialOffset(ctx.source,track):null)):manual?null:initialOffset(ctx.source,track),hasCursor=!!normaliseCursorPoints(existing?.cursorPoints).length;
+    const row=E('div',null,'bulk-sync-row'),check=E('input');check.type='checkbox';check.setAttribute('aria-label','Include '+track.name);check.disabled=!!problem;check.checked=!problem&&(cursorOnly?(!hasCursor&&(!!existing||!!options.afterSave)):!existing);
+    const detail=E('div'),detailStatus=E('div',problem||(cursorOnly?(hasCursor?'Rhythm Guide saved ✓ · select explicitly to replace':(existing?'Legacy scroll saved · no Rhythm Guide':'Ready for a Rhythm Guide · no prior sync')):existing?'Synced ✓ · select explicitly to replace':'Not yet synced'),'tiny');detail.append(E('b',track.name),detailStatus);if(manual)detail.append(E('div','Manually added · '+(track.folder||'Root'),'tiny manual-track-label'));
     const input=E('input');input.type='number';input.step=cursorOnly?'any':'.05';input.min='-600';input.max='600';input.placeholder='Delay (s)';input.setAttribute('aria-label','Delay seconds for '+track.name);input.value=d===null?'':String(d);input.disabled=!!problem;
     const oldOffset=existing?.derivedFrom?.sourceTrackId===ctx.source.id&&Number.isFinite(existing?.derivedFrom?.offsetSeconds)?existing.derivedFrom.offsetSeconds:null;
     const savedLabel=existing?'Synced ✓'+(oldOffset!==null?' · delay '+(oldOffset>=0?'+':'')+oldOffset.toFixed(2)+'s':' · start '+Number(existing.startTime||0).toFixed(2)+'s'):'';
@@ -151,7 +153,7 @@ export function createBulkSync({state,authClient,fetchMedia,showDialog,closeDial
   }
   async function save(single=null){
    if(!current()||ctx.analysing||ctx.saving)return;let selected=ctx.rows.filter(r=>(!single||single===r)&&r.check.checked&&!r.check.disabled&&r.input.value.trim()!==''&&r.input.validity.valid);if(!selected.length)return;
-   let plans=[];try{for(const r of selected){if(r.input.value.trim()===''||!r.input.validity.valid)throw Error('Enter a valid delay for '+r.track.name);const offset=Number(r.input.value);plans.push({r,entry:cursorOnly?proposeCursorCopy(ctx.cfg,r.existing,offset,r.duration):proposeMapping(ctx.source,r.track,ctx.cfg,offset,r.duration,r.estimate?.ok&&Math.abs(r.estimate.offset-offset)<.025?r.estimate.confidence:null)});}}
+   let plans=[];try{for(const r of selected){if(r.input.value.trim()===''||!r.input.validity.valid)throw Error('Enter a valid delay for '+r.track.name);const offset=Number(r.input.value);plans.push({r,entry:cursorOnly?proposeCursorCopy(ctx.cfg,r.existing||(r.expected?.pdfId===ctx.cfg.pdfId?r.expected:null),offset,r.duration):proposeMapping(ctx.source,r.track,ctx.cfg,offset,r.duration,r.estimate?.ok&&Math.abs(r.estimate.offset-offset)<.025?r.estimate.confidence:null)});}}
    catch(e){toast(e.message);return}
    const replacing=selected.filter(r=>cursorOnly?normaliseCursorPoints(r.existing?.cursorPoints).length:r.existing).length;
    if((!single||replacing)&&!confirm((cursorOnly?'Copy Rhythm Guide to ':'Save sync for ')+selected.length+' ready version(s)? '+(replacing?replacing+' existing '+(cursorOnly?'Rhythm Guide':'sync')+' mapping(s) will be replaced. ':'')+(cursorOnly?'All scroll sync lines remain unchanged.':'The master and original files remain unchanged.')))return;
@@ -174,5 +176,5 @@ export function createBulkSync({state,authClient,fetchMedia,showDialog,closeDial
   }
   master.onchange=setup;showDialog(cursorOnly?'Bulk Copy Rhythm Guide · review versions':options.afterSave?'Sync saved · matching versions':'Bulk Sync · review versions',[info,master,picker,rowsBox,summary,actions],false);setup();if(options.afterSave&&ctx.rows.some(r=>r.check.checked&&!r.problem&&needsDelay(r.track)))detect();
  }
- return {open,cancel,reviewAfterSave:(master,tracks)=>open([master,...tracks],{masterId:master.id,afterSave:true})};
+ return {open,cancel,reviewAfterSave:(master,tracks,cursorOnly=false)=>open([master,...tracks],{masterId:master.id,afterSave:true,cursorOnly})};
 }

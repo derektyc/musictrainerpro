@@ -112,13 +112,13 @@ export function createSyncReuse(ctx){
   $('reuseSources').replaceChildren(new Option('Choose a synced track with this PDF…',''),...sourceList.map(x=>new Option(x.track.name+(x.manualOnly?' · manual selection':'')+(x.track.folder?' · '+x.track.folder:''),x.track.id)));
   if(!sourceList.length){status('No other saved sync for this PDF yet.');return}
   const matches=sourceList.filter(s=>!s.manualOnly),auto=autoSource(state.track,matches);
-  if(auto&&!state.markers.length&&!state.dirty){$('reuseSources').value=auto.track.id;choose(auto);analyse(true)}
+  if(auto&&!state.markers.length&&!state.cursorPoints?.length&&!state.dirty){$('reuseSources').value=auto.track.id;choose(auto);analyse(false)}
   else status(matches.length?'Select a saved mapping below; existing markers will never be replaced automatically.':'Only manual source matches found. Confirm the song before applying.');
  }
  function choose(s){selected=s;sourceBlob=null;estimate=null;generation++;$('reuseOffset').value='0';$('reuseApply').disabled=!s;$('reuseAnalyse').disabled=!s;status(s?'Selected '+s.track.name+'. Analyse timing or enter a manual offset.':'Choose a synced source.')}
  function safeApply(offset,aut=false){
   if(!current()||!selected)return false;if(state.cursorDirty||state.cursorEdit){status('Save or finish Rhythm Guide editing before reusing sync lines.');return false}
-  if(aut&&(state.markers.length||state.dirty||state.markerEdit||!estimate?.ok))return false;
+  if(aut&&(state.markers.length||state.cursorPoints?.length||state.dirty||state.markerEdit||!estimate?.ok))return false;
   if(!aut&&(state.markers.length||state.dirty)&&!confirm('Replace this target track’s current markers with the selected source mapping? The original source will not change.'))return false;
   try{
    const shifted=shiftMapping(selected.cfg,offset,getDuration(),state.doc.numPages);

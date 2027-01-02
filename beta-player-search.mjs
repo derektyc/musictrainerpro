@@ -1,4 +1,4 @@
-import {sourceMapping} from './beta-bulk-sync.mjs?v=1.1';
+import {sourceMapping} from './beta-bulk-sync.mjs?v=1.7';
 export function syncedTracks(catalogue,entries,query=''){
  const words=String(query).normalize('NFKC').toLowerCase().trim().split(/\s+/).filter(Boolean);
  return (catalogue.audio||[]).flatMap(track=>{
@@ -6,7 +6,7 @@ export function syncedTracks(catalogue,entries,query=''){
   // cfgFor gives precedence to an explicit Pro mapping even when its markers
   // were cleared. Do not mislabel that explicitly-cleared score as synced.
   const direct=entries?.[track.id];
-  if(direct?.pdfId===mapping?.pdfId&&!direct?.markers?.length)return [];
+  if(direct?.pdfId===mapping?.pdfId&&!direct?.markers?.length&&!direct?.cursorPoints?.length)return [];
   if(!mapping||!catalogue.byId.has(track.id))return [];
   const pdf=catalogue.byId.get(mapping.pdfId);
   const hay=[track.name,track.folder,track.instrument,track.trackType].join(' ').normalize('NFKC').toLowerCase();
