@@ -1,6 +1,6 @@
 import {rhythmLineMarkers} from './beta-rhythm-scroll.mjs?v=1.7';
-import {shiftRhythmPlan} from './beta-cursor-rhythm.mjs?v=1.1';
-import {shiftCursorPoints,normaliseCursorPoints,cursorReuseOffset} from './beta-cursor.mjs?v=20261231-23';
+import {shiftRhythmPlan} from './beta-cursor-rhythm.mjs?v=1.13';
+import {shiftCursorPoints,normaliseCursorPoints} from './beta-cursor.mjs?v=20261231-23';
 import {songIdentity,audioFeatures,estimateOffset,shiftMapping} from './beta-sync-reuse.mjs?v=1.1';
 import {normaliseMarkers,buildCatalogue} from './beta-core.mjs?v=20261229-1';
 const folderKey=f=>String(f?.folder||'').normalize('NFKC').trim().toLowerCase().replace(/\s*\/\s*/g,'/');
@@ -52,7 +52,7 @@ export function proposeCursorCopy(sourceCfg,targetCfg,offset,knownDuration){
  if(!original.length)throw Error('Master has no saved Rhythm Guide points.');
  const end=Number(knownDuration)>0?Number(knownDuration):Number(targetCfg?.endTime)>0?Number(targetCfg.endTime):Math.max(.01,Number(sourceCfg.endTime)||original.at(-1).time,original.at(-1).time)+Math.max(0,offset);
  const result=shiftCursorPoints(original,offset,end);
- if(!result.ok)throw Error('Rhythm Guide point(s) would fall outside target audio. Review the delay.');
+ if(!result.ok)throw Error('Rhythm Guide point(s) would fall outside target audio. Review the target duration.');
  return {...(targetCfg||{pdfId:sourceCfg.pdfId,markers:[],startPage:sourceCfg.startPage||1,endPage:sourceCfg.endPage||Math.max(...original.map(p=>p.page)),startTime:0,endTime:end}),cursorPoints:result.points,cursorRhythm:shiftRhythmPlan(sourceCfg.cursorRhythm,result.points,offset)};
 }
 export async function decodeFeatures(blob,signal){
@@ -92,9 +92,9 @@ export function createBulkSync({state,authClient,fetchMedia,showDialog,closeDial
   if(!sources.length){toast(cursorOnly?'Select a track with saved Rhythm Guide points first.':'No selected version has saved sync markers yet. Sync one full track first.');return}
   const master=E('select');master.setAttribute('aria-label','Master synced track');for(const x of sources)master.append(new Option(x.track.name+' · '+(cursorOnly?normaliseCursorPoints(x.cfg.cursorPoints).length+' Rhythm Guide points':(x.cfg.markers?.length||rhythmLineMarkers(normaliseCursorPoints(x.cfg.cursorPoints)).length)+' lines'),x.track.id));
   if(options.masterId&&sources.some(x=>x.track.id===options.masterId))master.value=options.masterId;else if(cursorOnly&&tracks.length===1&&sources.some(x=>x.track.id===tracks[0].id))master.value=tracks[0].id;
- const info=E('p',cursorOnly?'Choose a master with saved Rhythm Guide points, then select target tracks. Existing scroll sync is preserved. Matched timing offsets are suggested automatically; review or enter the delay for each track.':options.afterSave?'Master sync saved. Review the other versions below; automatic count-in detection starts now. Save one or all ready versions without reopening the player.':'Choose an already-synced master. Full-to-full mappings default to zero delay; backing tracks require detected or manually entered delays.','note');
+ const info=E('p',cursorOnly?'Choose a master with saved Rhythm Guide points, then select target tracks. The original Rhythm Guide timing is copied unchanged, and existing scroll sync is preserved. Adjust the Rhythm Guide starting point in the PDF player afterwards.':options.afterSave?'Master sync saved. Review the other versions below; automatic count-in detection starts now. Save one or all ready versions without reopening the player.':'Choose an already-synced master. Full-to-full mappings default to zero delay; backing tracks require detected or manually entered delays.','note');
   const summary=E('p','','tiny');summary.setAttribute('role','status');const rowsBox=E('div',null,'bulk-sync-rows');const actions=E('div',null,'actions');
-  let analyse=B('Detect backing-track delays',()=>detect(),'secondary'),apply=B('Save All Ready',()=>save(),'primary'),cancelBtn=B('Cancel',()=>cancel());actions.append(analyse,apply,cancelBtn);
+  let analyse=B('Detect backing-track delays',()=>detect(),'secondary'),apply=B('Save All Ready',()=>save(),'primary'),cancelBtn=B('Cancel',()=>cancel());if(!cursorOnly)actions.append(analyse);actions.append(apply,cancelBtn);
   const ctx={controller:new AbortController(),saving:false,analysing:false,rows:[],account:state.account,manualIds:new Set()};active=ctx;
   const picker=E('section',null,'bulk-sync-picker'),togglePicker=B('+ Add track manually',()=>{pickerPanel.hidden=!pickerPanel.hidden;togglePicker.setAttribute('aria-expanded',String(!pickerPanel.hidden));if(!pickerPanel.hidden){refreshPicker();search.focus()}}),pickerPanel=E('div',null,'bulk-sync-picker-panel');
   togglePicker.setAttribute('aria-expanded','false');pickerPanel.hidden=true;
@@ -114,12 +114,13 @@ export function createBulkSync({state,authClient,fetchMedia,showDialog,closeDial
    }
   }
   search.oninput=refreshPicker;
-  const needsDelay=(track)=>cursorOnly?(!ctx.rows.find(r=>r.track.id===track.id)?.input.value):ctx.manualIds.has(track.id)||initialOffset(ctx.source,track)===null;
+  const needsDelay=(track)=>!cursorOnly&&(ctx.manualIds.has(track.id)||initialOffset(ctx.source,track)===null);
+  const isReady=r=>cursorOnly||!!r.input?.value.trim()&&r.input.validity.valid;
   function current(){return active===ctx&&!ctx.controller.signal.aborted&&state.role==='director'&&authClient.session&&state.account===ctx.account&&rowsBox.isConnected}
-  function update(){let chosen=ctx.rows.filter(r=>r.check.checked&&!r.check.disabled),ready=chosen.filter(r=>r.input.value.trim()!==''&&r.input.validity.valid);
+  function update(){let chosen=ctx.rows.filter(r=>r.check.checked&&!r.check.disabled),ready=chosen.filter(isReady);
    summary.textContent=chosen.length+' selected · '+ready.length+' ready · '+ctx.rows.filter(r=>r.saved).length+' saved';
    apply.disabled=!!ctx.saving||!!ctx.analysing||!ready.length;apply.textContent='Save All Ready ('+ready.length+')';
-   for(const r of ctx.rows){r.saveBtn.disabled=ctx.saving||ctx.analysing||r.saved||r.check.disabled||!r.check.checked||r.input.value.trim()===''||!r.input.validity.valid;}
+   for(const r of ctx.rows){r.saveBtn.disabled=ctx.saving||ctx.analysing||r.saved||r.check.disabled||!r.check.checked||!isReady(r);}
    analyse.disabled=ctx.saving||ctx.analysing||!ctx.rows.some(r=>!r.check.disabled&&r.check.checked&&needsDelay(r.track));master.disabled=ctx.saving||ctx.analysing;cancelBtn.disabled=ctx.saving;togglePicker.disabled=ctx.saving||ctx.analysing;search.disabled=ctx.saving||ctx.analysing;if(!pickerPanel.hidden)refreshPicker();
   }
   function setup(){
@@ -128,18 +129,18 @@ export function createBulkSync({state,authClient,fetchMedia,showDialog,closeDial
    const masterRow=E('div',null,'bulk-sync-master');masterRow.append(E('b',ctx.source.name),E('span','Master · Synced ✓ · '+(cursorOnly?normaliseCursorPoints(ctx.cfg.cursorPoints).length+' Rhythm Guide points':(ctx.cfg.markers?.length||rhythmLineMarkers(normaliseCursorPoints(ctx.cfg.cursorPoints)).length)+' lines'),'tiny'));rowsBox.append(masterRow);
    for(const track of unique)appendTrack(track);update();
   }
-  function appendTrack(track){if(track.id===ctx.source.id)return;const manual=ctx.manualIds.has(track.id),problem=targetProblem(ctx.source,track,ctx.cfg,state.catalogue,state.pro.entries,manual),existing=sourceMapping(track,state.catalogue,state.pro.entries),d=cursorOnly?(cursorReuseOffset(ctx.source,ctx.cfg,track,existing)??(!manual?initialOffset(ctx.source,track):null)):manual?null:initialOffset(ctx.source,track),hasCursor=!!normaliseCursorPoints(existing?.cursorPoints).length;
-    const row=E('div',null,'bulk-sync-row'),check=E('input');check.type='checkbox';check.setAttribute('aria-label','Include '+track.name);check.disabled=!!problem;check.checked=!problem&&(cursorOnly?(!hasCursor&&(!!existing||!!options.afterSave)):!existing);
+  function appendTrack(track){if(track.id===ctx.source.id)return;const manual=ctx.manualIds.has(track.id),problem=targetProblem(ctx.source,track,ctx.cfg,state.catalogue,state.pro.entries,manual),existing=sourceMapping(track,state.catalogue,state.pro.entries),d=cursorOnly?0:manual?null:initialOffset(ctx.source,track),hasCursor=!!normaliseCursorPoints(existing?.cursorPoints).length;
+    const row=E('div',null,cursorOnly?'bulk-sync-row bulk-cursor-copy-row':'bulk-sync-row'),check=E('input');check.type='checkbox';check.setAttribute('aria-label','Include '+track.name);check.disabled=!!problem;check.checked=!problem&&(cursorOnly?(!hasCursor&&(!!existing||!!options.afterSave)):!existing);
     const detail=E('div'),detailStatus=E('div',problem||(cursorOnly?(hasCursor?'Rhythm Guide saved ✓ · select explicitly to replace':(existing?'Legacy scroll saved · no Rhythm Guide':'Ready for a Rhythm Guide · no prior sync')):existing?'Synced ✓ · select explicitly to replace':'Not yet synced'),'tiny');detail.append(E('b',track.name),detailStatus);if(manual)detail.append(E('div','Manually added · '+(track.folder||'Root'),'tiny manual-track-label'));
-    const input=E('input');input.type='number';input.step=cursorOnly?'any':'.05';input.min='-600';input.max='600';input.placeholder='Delay (s)';input.setAttribute('aria-label','Delay seconds for '+track.name);input.value=d===null?'':String(d);input.disabled=!!problem;
+    const input=cursorOnly?null:E('input');if(input){input.type='number';input.step='.05';input.min='-600';input.max='600';input.placeholder='Delay (s)';input.setAttribute('aria-label','Delay seconds for '+track.name);input.value=d===null?'':String(d);input.disabled=!!problem;}
     const oldOffset=existing?.derivedFrom?.sourceTrackId===ctx.source.id&&Number.isFinite(existing?.derivedFrom?.offsetSeconds)?existing.derivedFrom.offsetSeconds:null;
     const savedLabel=existing?'Synced ✓'+(oldOffset!==null?' · delay '+(oldOffset>=0?'+':'')+oldOffset.toFixed(2)+'s':' · start '+Number(existing.startTime||0).toFixed(2)+'s'):'';
-    const label=E('div',problem?'Unavailable':cursorOnly?(d===null?'Needs delay':(d>=0?'+':'')+d.toFixed(2)+'s · existing sync'):existing?savedLabel:d===0?'Full version · 0s':'Needs delay','tiny');if(!cursorOnly&&oldOffset!==null)input.value=String(oldOffset);const saveBtn=B('Save',()=>save(r),'primary');saveBtn.setAttribute('aria-label',(cursorOnly?'Save Rhythm Guide for ':'Save sync for ')+track.name);let r={track,check,input,label,detailStatus,saveBtn,problem,existing,expected:structuredClone(state.pro.entries[track.id]||null),duration:null,estimate:null,saved:false};
-    check.onchange=()=>update();input.oninput=()=>{r.estimate=null;label.textContent='Manual delay — review timing';update()};row.append(check,detail,input,label,saveBtn);rowsBox.append(row);ctx.rows.push(r);
+    const label=E('div',problem?'Unavailable':cursorOnly?'Original timing':existing?savedLabel:d===0?'Full version · 0s':'Needs delay','tiny');if(!cursorOnly&&oldOffset!==null)input.value=String(oldOffset);const saveBtn=B('Save',()=>save(r),'primary');saveBtn.setAttribute('aria-label',(cursorOnly?'Save Rhythm Guide for ':'Save sync for ')+track.name);let r={track,check,input,label,detailStatus,saveBtn,problem,existing,expected:structuredClone(state.pro.entries[track.id]||null),duration:null,estimate:null,saved:false};
+    check.onchange=()=>update();if(input)input.oninput=()=>{r.estimate=null;label.textContent='Manual delay — review timing';update()};row.append(check,detail);if(input)row.append(input);row.append(label,saveBtn);rowsBox.append(row);ctx.rows.push(r);
   }
   async function detect(){
-   if(!current()||ctx.saving||ctx.analysing)return;
-   ctx.analysing=true;for(const r of ctx.rows){r.check.disabled=true;r.input.disabled=true}update();
+   if(cursorOnly||!current()||ctx.saving||ctx.analysing)return;
+   ctx.analysing=true;for(const r of ctx.rows){r.check.disabled=true;if(r.input)r.input.disabled=true}update();
    const sig=ctx.controller.signal,targets=ctx.rows.filter(r=>r.check.checked&&!r.problem&&needsDelay(r.track));
    try{summary.textContent='Reading master audio for count-in analysis…';const masterAudio=await decodeFeatures(await fetchMedia(ctx.source,sig),sig);
     for(let i=0;i<targets.length&&current();i++){const r=targets[i];summary.textContent='Analysing backing track '+(i+1)+' / '+targets.length+'…';r.label.textContent='Analysing…';
@@ -149,15 +150,15 @@ export function createBulkSync({state,authClient,fetchMedia,showDialog,closeDial
      }catch(e){if(!current())return;r.estimate=null;r.label.textContent='Could not detect — enter delay manually';}
     }
    }catch(e){if(current())summary.textContent='Automatic detection unavailable: '+e.message}
-   finally{if(current()){ctx.analysing=false;for(const r of ctx.rows){r.check.disabled=!!r.problem||r.saved;r.input.disabled=!!r.problem||r.saved}update()}}
+   finally{if(current()){ctx.analysing=false;for(const r of ctx.rows){r.check.disabled=!!r.problem||r.saved;if(r.input)r.input.disabled=!!r.problem||r.saved}update()}}
   }
   async function save(single=null){
-   if(!current()||ctx.analysing||ctx.saving)return;let selected=ctx.rows.filter(r=>(!single||single===r)&&r.check.checked&&!r.check.disabled&&r.input.value.trim()!==''&&r.input.validity.valid);if(!selected.length)return;
-   let plans=[];try{for(const r of selected){if(r.input.value.trim()===''||!r.input.validity.valid)throw Error('Enter a valid delay for '+r.track.name);const offset=Number(r.input.value);plans.push({r,entry:cursorOnly?proposeCursorCopy(ctx.cfg,r.existing||(r.expected?.pdfId===ctx.cfg.pdfId?r.expected:null),offset,r.duration):proposeMapping(ctx.source,r.track,ctx.cfg,offset,r.duration,r.estimate?.ok&&Math.abs(r.estimate.offset-offset)<.025?r.estimate.confidence:null)});}}
+   if(!current()||ctx.analysing||ctx.saving)return;let selected=ctx.rows.filter(r=>(!single||single===r)&&r.check.checked&&!r.check.disabled&&isReady(r));if(!selected.length)return;
+   let plans=[];try{for(const r of selected){if(!isReady(r))throw Error('Enter a valid delay for '+r.track.name);const offset=cursorOnly?0:Number(r.input.value);plans.push({r,entry:cursorOnly?proposeCursorCopy(ctx.cfg,r.existing||(r.expected?.pdfId===ctx.cfg.pdfId?r.expected:null),offset,r.duration):proposeMapping(ctx.source,r.track,ctx.cfg,offset,r.duration,r.estimate?.ok&&Math.abs(r.estimate.offset-offset)<.025?r.estimate.confidence:null)});}}
    catch(e){toast(e.message);return}
    const replacing=selected.filter(r=>cursorOnly?normaliseCursorPoints(r.existing?.cursorPoints).length:r.existing).length;
    if((!single||replacing)&&!confirm((cursorOnly?'Copy Rhythm Guide to ':'Save sync for ')+selected.length+' ready version(s)? '+(replacing?replacing+' existing '+(cursorOnly?'Rhythm Guide':'sync')+' mapping(s) will be replaced. ':'')+(cursorOnly?'All scroll sync lines remain unchanged.':'The master and original files remain unchanged.')))return;
-   ctx.saving=true;for(const r of ctx.rows){r.check.disabled=true;r.input.disabled=true}update();
+   ctx.saving=true;for(const r of ctx.rows){r.check.disabled=true;if(r.input)r.input.disabled=true}update();
    try{
     // Always reread the source and targets before committing; the server also
     // compares expected target entries on every individual write.
@@ -167,14 +168,14 @@ export function createBulkSync({state,authClient,fetchMedia,showDialog,closeDial
      if(!current())break;
      const freshTarget=freshCatalogue.byId.get(r.track.id);if(!freshTarget||targetProblem(freshSource,freshTarget,ctx.cfg,freshCatalogue,fresh.pro?.entries,ctx.manualIds.has(r.track.id))||!sameValue(fresh.pro?.entries?.[r.track.id],r.expected)||!sameValue(sourceMapping(freshTarget,freshCatalogue,fresh.pro?.entries),r.existing)){r.label.textContent='Changed elsewhere — skipped';continue}
      summary.textContent='Saving '+(saved+1)+' / '+plans.length+'…';
-     try{state.pro=await authClient.sync(r.track.id,entry,r.expected);if(cursorOnly&&!sameValue(state.pro.entries?.[r.track.id]?.cursorPoints,entry.cursorPoints))throw Error('Rhythm Guide points not confirmed');const offset=cursorOnly?Number(r.input.value):entry.derivedFrom.offsetSeconds;r.label.textContent='Saved ✓ · delay '+(offset>=0?'+':'')+offset.toFixed(2)+'s';r.detailStatus.textContent=cursorOnly?'Rhythm Guide saved ✓':'Synced ✓';r.saved=true;r.check.checked=false;saved++;}
+     try{state.pro=await authClient.sync(r.track.id,entry,r.expected);if(cursorOnly&&!sameValue(state.pro.entries?.[r.track.id]?.cursorPoints,entry.cursorPoints))throw Error('Rhythm Guide points not confirmed');const offset=cursorOnly?0:entry.derivedFrom.offsetSeconds;r.label.textContent=cursorOnly?'Saved ✓ · original timing':'Saved ✓ · delay '+(offset>=0?'+':'')+offset.toFixed(2)+'s';r.detailStatus.textContent=cursorOnly?'Rhythm Guide saved ✓':'Synced ✓';r.saved=true;r.check.checked=false;saved++;}
      catch(e){r.label.textContent='Not saved — '+e.message;if(!authClient.session)break;}
     }
     refreshCounts();renderLibrary();toast((cursorOnly?'Bulk Copy Rhythm Guide: ':'Bulk Sync: ')+saved+' of '+plans.length+' mappings saved.');
    }catch(e){toast(e.message);summary.textContent=e.message}
-   finally{if(active===ctx){ctx.saving=false;for(const r of ctx.rows){r.check.disabled=!!r.problem||r.saved;r.input.disabled=!!r.problem||r.saved}update();cancelBtn.textContent='Close'}}
+   finally{if(active===ctx){ctx.saving=false;for(const r of ctx.rows){r.check.disabled=!!r.problem||r.saved;if(r.input)r.input.disabled=!!r.problem||r.saved}update();cancelBtn.textContent='Close'}}
   }
-  master.onchange=setup;showDialog(cursorOnly?'Bulk Copy Rhythm Guide · review versions':options.afterSave?'Sync saved · matching versions':'Bulk Sync · review versions',[info,master,picker,rowsBox,summary,actions],false);setup();if(options.afterSave&&ctx.rows.some(r=>r.check.checked&&!r.problem&&needsDelay(r.track)))detect();
+  master.onchange=setup;showDialog(cursorOnly?'Bulk Copy Rhythm Guide · review versions':options.afterSave?'Sync saved · matching versions':'Bulk Sync · review versions',[info,master,picker,rowsBox,summary,actions],false);setup();if(!cursorOnly&&options.afterSave&&ctx.rows.some(r=>r.check.checked&&!r.problem&&needsDelay(r.track)))detect();
  }
  return {open,cancel,reviewAfterSave:(master,tracks,cursorOnly=false)=>open([master,...tracks],{masterId:master.id,afterSave:true,cursorOnly})};
 }

@@ -96,9 +96,67 @@ export function copyCursorLine(points,index,tolerance=.008){
  if(!row.length)return {ok:false,error:'No points on this line.'};
  const left=row[0].x,width=row.at(-1).x-left;
  if(row.length>1&&width<1e-8)return {ok:false,error:'This line has overlapping beats.'};
- const beats=row.map(p=>({fraction:width?(p.x-left)/width:0,rhythmBeats:p.rhythmBeats??null,rhythmRest:!!p.rhythmRest}));
+ const beats=row.map(p=>({fraction:width?(p.x-left)/width:0,rhythmBeats:p.rhythmBeats??null,rhythmRest:!!p.rhythmRest,...(p.rhythmNotationKind?{rhythmNotationKind:p.rhythmNotationKind}:{})}));
  if(beats.some((p,i)=>i>0&&p.fraction<=beats[i-1].fraction))return {ok:false,error:'This line has overlapping beats.'};
  return {ok:true,beats,source:{page:source.page,y:source.y}};
+}
+// Structural editing follows the original point identities, not current
+// coordinates, timestamps or numbering. New points have no old index.
+export function cursorIdentityMap(previous,next){
+ const byIdentity=new Map(next.map((point,index)=>[point,index]));
+ return previous.map(point=>byIdentity.get(point)??-1);
+}
+export function cursorReorderMap(count,from,to){
+ if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to<0||from>=count||to>=count)return null;
+ const order=Array.from({length:count},(_,i)=>i);order.splice(to,0,order.splice(from,1)[0]);
+ const mapped=[];order.forEach((old,index)=>mapped[old]=index);return mapped;
+}
+const REPEAT_ANCHORS=['first','last','firstEnding','secondEnding'],CODA_ANCHORS=['segno','toCoda','ds','coda'];
+export function cursorAnchorReferences(cfg,index){
+ const repeats=(cfg?.repeats||[]).flatMap((r,number)=>REPEAT_ANCHORS.some(k=>r[k]===index)?[{number,range:r}]:[]);
+ return {repeats,coda:!!cfg?.coda&&CODA_ANCHORS.some(k=>cfg.coda[k]===index)};
+}
+function validRepeatRanges(count,repeats){
+ let last=-1,playback=count;
+ for(const r of repeats){
+  if(!Number.isInteger(r.first)||!Number.isInteger(r.last)||!Number.isInteger(r.plays)||r.first<0||r.first<=last||r.last<r.first||r.last>=count||r.plays<2||r.plays>16)return false;
+  const alt=r.firstEnding!=null||r.secondEnding!=null;
+  if(alt){
+   if(!Number.isInteger(r.firstEnding)||!Number.isInteger(r.secondEnding)||r.firstEnding<=r.first||r.secondEnding<=r.firstEnding||r.secondEnding!==r.last||r.plays!==2)return false;
+   playback+=r.firstEnding-r.first;
+  }else playback+=(r.last-r.first+1)*(r.plays-1);
+  last=r.last;
+ }
+ return count<=5000&&repeats.length<=100&&playback<=5000;
+}
+export function remapCursorStructure(cfg,indexMap,nextCount,{removeRepeats=[],removeCoda=false}={}){
+ const invalid=error=>({ok:false,error});
+ if(!Array.isArray(indexMap)||!Number.isInteger(nextCount)||nextCount<0||nextCount>5000)return invalid('Invalid point numbering change.');
+ const mapped=index=>Number.isInteger(index)&&Number.isInteger(indexMap[index])&&indexMap[index]>=0&&indexMap[index]<nextCount?indexMap[index]:-1;
+ const remap=(obj,fields)=>{
+  const copy={...obj};
+  for(const key of fields){if(obj[key]==null)continue;const target=mapped(obj[key]);if(target<0)return null;copy[key]=target;}
+  return copy;
+ };
+ const repeats=[];
+ for(const [i,r] of (cfg?.repeats||[]).entries()){
+  if(removeRepeats.includes(i))continue;
+  const changed=remap(r,REPEAT_ANCHORS);if(!changed)return invalid('This point anchors a repeat. Choose a replacement or remove that repeat explicitly before deleting it.');
+  repeats.push(changed);
+ }
+ repeats.sort((a,b)=>a.first-b.first);
+ if(!validRepeatRanges(nextCount,repeats))return invalid('That edit would invalidate a repeat or alternate ending, or exceed 5,000 playback points. Try a different position.');
+ let coda=cfg?.coda??null;
+ if(coda){
+  if(removeCoda)coda=null;
+  else{
+   coda=remap(coda,CODA_ANCHORS);
+   if(!coda)return invalid('This point anchors D.S. al Coda. Remove that jump explicitly or choose a replacement before deleting it.');
+   const {segno,toCoda,ds,coda:end}=coda;
+   if(![segno,toCoda,ds,end].every(k=>Number.isInteger(k)&&k>=0&&k<nextCount)||!(segno<=toCoda&&toCoda<ds&&ds<end))return invalid('That edit would invalidate D.S. al Coda. Keep the jump anchors in their score order.');
+  }
+ }
+ return {ok:true,repeats,coda};
 }
 export function pasteCursorLine(points,clipboard,start,end,repeats=[],minWidth=.005){
  const fail=error=>({ok:false,error});
@@ -107,11 +165,11 @@ export function pasteCursorLine(points,clipboard,start,end,repeats=[],minWidth=.
  if(!clipboard?.beats?.length)return fail('Copy a line first.');
  if(points.length+clipboard.beats.length>5000)return fail('The guide cannot exceed 5,000 points.');
  if(points.some(p=>p.page===guide.page&&Math.abs(p.y-guide.y)<=.008))return fail('This destination line already has points. Select an empty line; no points were changed.');
- const added=clipboard.beats.map(b=>({time:null,page:guide.page,x:Number((guide.start+b.fraction*(guide.end-guide.start)).toFixed(12)),y:guide.y,rhythmBeats:b.rhythmBeats,rhythmRest:b.rhythmRest,rhythmTempo:null}));
+ const added=clipboard.beats.map(b=>({time:null,page:guide.page,x:Number((guide.start+b.fraction*(guide.end-guide.start)).toFixed(12)),y:guide.y,rhythmBeats:b.rhythmBeats,rhythmRest:b.rhythmRest,...(b.rhythmNotationKind?{rhythmNotationKind:b.rhythmNotationKind}:{}),rhythmTempo:null}));
  const at=points.findIndex(p=>comparePosition(p,added[0])>0),index=at<0?points.length:at;
- if(repeats.some(r=>index>r.first&&index<=r.last))return fail('That line is inside a repeat range. Remove the repeat first, then paste the line.');
- const shifted=repeats.map(r=>index<=r.first?{...r,first:r.first+added.length,last:r.last+added.length,...('firstEnding' in r?{firstEnding:r.firstEnding+added.length,secondEnding:r.secondEnding+added.length}:{})}:{...r});
- return {ok:true,points:[...points.slice(0,index),...added,...points.slice(index)],index,guide:{...guide,explicit:true},repeats:shifted,count:added.length};
+ const next=[...points.slice(0,index),...added,...points.slice(index)];
+ const shifted=remapCursorStructure({repeats},cursorIdentityMap(points,next),next.length);if(!shifted.ok)return shifted;
+ return {ok:true,points:next,index,guide:{...guide,explicit:true},repeats:shifted.repeats,count:added.length};
 }
 
 // Group geometry edits preserve the array order, timestamps, notation, page and
@@ -189,7 +247,8 @@ export function visualSpaceCursorGroup(points,indexes,first,second){
 export function moveCursorGeometryOnly(points,index,geometry,keepHorizontal=false){
  const original=points[index];
  if(!original||!num(geometry.x)||!num(geometry.y))return {ok:false,error:'Choose a valid ball position.'};
- const point={...original,x:Math.max(0,Math.min(1,geometry.x)),y:keepHorizontal?original.y:Math.max(0,Math.min(1,geometry.y))};
+ const page=geometry.page??original.page;if(!Number.isInteger(page)||page<1)return {ok:false,error:'Choose a valid score page.'};
+ const point={...original,page,x:Math.max(0,Math.min(1,geometry.x)),y:keepHorizontal?original.y:Math.max(0,Math.min(1,geometry.y))};
  if(points.some((p,i)=>i!==index&&sameRow(p,point)&&Math.abs(p.x-point.x)<GROUP_GAP))return {ok:false,error:'A point already exists there.'};
  // On the same row, keep relative left-to-right sequence to avoid swapping
  // the visual order of timed notes. Vertical corrections remain flexible.

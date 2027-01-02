@@ -1,20 +1,21 @@
-import {applySwingFeel} from './beta-swing.mjs?v=1.11';
+import {applySwingFeel} from './beta-swing.mjs?v=1.13';
 import {createSongbook} from './beta-songbook.mjs?v=1.9';
 import {boundaryPair,normaliseBounds,lineOverride,effectiveBounds,changeBounds} from './beta-cursor-bounds.mjs?v=1.9';
-import {saveVoltaMetadata,restoreVoltaMetadata} from './beta-volta-metadata.mjs?v=1.11';
+import {saveDottedMetadata,restoreDottedMetadata} from './beta-dotted-metadata.mjs?v=1.13';
+import {saveVoltaMetadata,restoreVoltaMetadata} from './beta-volta-metadata.mjs?v=1.13';
 import {TEMPO_UNITS,normaliseMeter,meterInfo,meterAt,quarterTempo,printedTempo,detectScoreMarkings,saveMeterMetadata,restoreMeterMetadata} from './beta-score-meter.mjs?v=1.9';
 import {rhythmLineMarkers,rhythmScrollAt} from './beta-rhythm-scroll.mjs?v=1.7';
 import {createScoreCache,scoreRevisionKey} from './beta-score-cache.mjs?v=1.1';
-import {RHYTHM_VALUES,calculateRhythmTimes,rhythmNotation,rhythmPlan,restoreRhythmPlan,shiftRhythmPlan,repeatOrder,fitRhythmTempo,isAlternateRepeat} from './beta-cursor-rhythm.mjs?v=1.11';
+import {RHYTHM_VALUES,RHYTHM_CHOICES,rhythmChoice,DOTTED_QUARTER_TRIPLET,calculateRhythmTimes,rhythmNotation,rhythmPlan,restoreRhythmPlan,shiftRhythmPlan,repeatOrder,fitRhythmTempo,isAlternateRepeat} from './beta-cursor-rhythm.mjs?v=1.13';
 import {alignCursorStart} from './beta-cursor-offset.mjs?v=20261231-24';
 import {cursorPoseAt,cursorTrailAt} from './beta-cursor-animation.mjs?v=1.9';
-import {createCursorDraft,pendingCursorIndex,cursorDraftProgress,planCursorPoint,planSpacedCursorPoint,moveCursorGeometry,cursorGuideAt,makeCursorGuide,inferCursorGuides,setCursorDraftTime,moveCursorDraftPoint,validateCursorDraft,copyCursorLine,pasteCursorLine,moveCursorGroup,spaceCursorGroup,visualSpacingAnchors,visualSpaceCursorGroup,moveCursorGeometryOnly,dragCursorGroup,dragCursorPoint,restoreCursorRowOrder} from './beta-cursor-plan.mjs?v=1.12';
+import {createCursorDraft,pendingCursorIndex,cursorDraftProgress,planCursorPoint,planSpacedCursorPoint,moveCursorGeometry,cursorGuideAt,makeCursorGuide,inferCursorGuides,setCursorDraftTime,moveCursorDraftPoint,validateCursorDraft,copyCursorLine,pasteCursorLine,moveCursorGroup,spaceCursorGroup,visualSpacingAnchors,visualSpaceCursorGroup,moveCursorGeometryOnly,dragCursorGroup,dragCursorPoint,restoreCursorRowOrder,cursorIdentityMap,cursorReorderMap,cursorAnchorReferences,remapCursorStructure} from './beta-cursor-plan.mjs?v=1.13';
 import {normaliseCursorPoints,shiftCursorPoints,findCursorReuseTargets} from './beta-cursor.mjs?v=20261231-23';
 import {createPlayerSearch} from './beta-player-search.mjs?v=1.7';
 import {createInkHistory,isInkUndoShortcut,createInkUndoHold} from './beta-ink-history.mjs?v=20261231-21';
 import {createManagement} from './beta-management.mjs?v=20261231-15';
 import {createSyncReuse,inferredPdf} from './beta-sync-reuse.mjs?v=1.7';
-import {createBulkSync,matchingVersions} from './beta-bulk-sync.mjs?v=1.7';
+import {createBulkSync,matchingVersions} from './beta-bulk-sync.mjs?v=1.13';
 import {createSongLibrary} from './beta-library.mjs?v=1.7';
 import {ROOT_NAME,LIBRARY_NAME,LEGACY_MANIFEST,PRO_MANIFEST,validId,driveQuote,clamp,seconds,formatTime,normaliseMarkers,buildCatalogue,selectMarkers,defaultLoop,setLoopA,setLoopB,cacheKey} from './beta-core.mjs?v=20261229-1';
 import {createAuthClient} from './auth-client.mjs?v=1.1';
@@ -375,10 +376,9 @@ function handleLinePick(event,page){
  if(!cursorLineStart)return true;
  const cfg=rhythmConfig(),r=pasteCursorLine(cursorDraft(),cursorLineClipboard,cursorLineStart,g,cfg.repeats||[]);
  if(!r.ok){toast(r.error);if(r.error.includes('destination line')||r.error.includes('repeat range')){cursorLineStart=null;cursorLineMode='paste-start';renderCursorPoints()}return true}
- if(cfg.repeats?.length)cfg.repeats=r.repeats;
+ if(!commitCursorDraft(r.points,r.index))return true;
  cursorLineMode='paste-start';cursorLineStart=null;state.cursorRhythmNeedsGenerate=true;
- state.cursorGuides=[...(state.cursorGuides||[]),r.guide];state.cursorAlignment=r.guide;
- commitCursorDraft(r.points,r.index);cursorEditorStatus('Pasted '+r.count+' beats. Select the next line’s first and last beat, or choose Done pasting.');return true
+ state.cursorGuides=[...(state.cursorGuides||[]),r.guide];state.cursorAlignment=r.guide;renderCursorPoints();cursorEditorStatus('Pasted '+r.count+' beats. Select the next line’s first and last beat, or choose Done pasting.');return true
 }
 function repairSelectedRow(){
  if(!lineCopyAllowed()||cursorLineMode||state.cursorRepeatPick||state.boundaryPick||state.visualSpacing||state.cursorGuideStage)return;
@@ -396,16 +396,43 @@ function renderLineCopyTools(editing,canEdit,points){
 }
 function cursorDraft(){return state.cursorDraft??state.cursorPoints}
 function cursorEditorStatus(message){text('cursorSaveStatus',message)}
-function commitCursorDraft(points,selected=state.cursorSelected,keepPlacement=false){
- clearRhythmSelection();state.visualSpacing=null;if(!keepPlacement)clearPlacementSelection();
- // Deleting/inserting/reordering a beat in a generated map changes all
- // following rhythmic timing. Never silently save the old timestamps or
- // discard the saved notation. Geometry-only edits remain safe.
- if(state.cursorPhase==='placement'&&state.cursorRhythmConfig&&points.length){
-  const check=calculateRhythmTimes(points,{...state.cursorRhythmConfig,duration:duration()});
-  if(!check.ok||points.some((p,i)=>!Number.isFinite(p.time)||Math.abs(p.time-check.points[i].time)>.00002))state.cursorRhythmNeedsGenerate=true;
+function hasNavigationMarks(){return !!(state.cursorRhythmConfig?.repeats?.length||state.cursorRhythmConfig?.coda)}
+function commitCursorDraft(points,selected=state.cursorSelected,keepPlacement=false,edit={}){
+ const previous=cursorDraft(),cfg=state.cursorRhythmConfig,structural=previous.length!==points.length||!!edit.indexMap||!!edit.removeRepeats?.length||!!edit.removeCoda;
+ // Geometry-only edits preserve the source sequence and number. For insert,
+ // delete or explicit reorder, remap each anchor by its original point identity.
+ // The configuration is changed only after every anchor and playback route validates.
+ if(structural&&cfg){
+  if(hasNavigationMarks()){
+   const mapped=remapCursorStructure(cfg,edit.indexMap||cursorIdentityMap(previous,points),points.length,edit);
+   if(!mapped.ok){toast(mapped.error);cursorEditorStatus(mapped.error);return false}
+   if(!repeatOrder(points.length,mapped.repeats,mapped.coda)){const error='That edit would invalidate the repeat or jump order, or exceed 5,000 playback points. Choose another position.';toast(error);cursorEditorStatus(error);return false}
+   if(cfg.repeats||mapped.repeats.length)cfg.repeats=mapped.repeats;
+   if(mapped.coda)cfg.coda=mapped.coda;else if(cfg.coda)delete cfg.coda;
+  }
+  if(points.length)state.cursorRhythmNeedsGenerate=true;else{state.cursorRhythmConfig=null;state.cursorRhythmNeedsGenerate=false}
  }
- state.cursorDraft=points;state.cursorTimedDraft=points.filter(p=>Number.isFinite(p.time));state.cursorSelected=clamp(selected,-1,points.length-1);state.cursorDirty=true;renderCursorPoints();
+ clearRhythmSelection();state.visualSpacing=null;if(!keepPlacement)clearPlacementSelection();
+ // Structural edits change subsequent rhythmic timing; preserve the old times
+ // until the user explicitly generates the new sequence. Geometry remains safe.
+ if(state.cursorPhase==='placement'&&cfg&&points.length){
+  const check=calculateRhythmTimes(points,{...cfg,duration:duration()});
+  if(!check.ok||points.some((p,i)=>p.rhythmSkipped===true&&check.points[i].rhythmSkipped===true?false:!Number.isFinite(p.time)||Math.abs(p.time-check.points[i].time)>.00002))state.cursorRhythmNeedsGenerate=true;
+ }
+ state.cursorDraft=points;state.cursorTimedDraft=points.filter(p=>Number.isFinite(p.time));state.cursorSelected=clamp(selected,-1,points.length-1);state.cursorDirty=true;renderCursorPoints();return true;
+}
+function deletePlannedCursor(index){
+ if(state.role!=='director'||!state.cursorEdit||state.savingSync||state.markerEdit||state.dirty||!cursorReady()||!['placement','timing'].includes(state.cursorPhase)||!cursorDraft()[index])return false;
+ if(state.cursorPhase==='timing'&&hasNavigationMarks())return false;
+ const previous=cursorDraft(),refs=cursorAnchorReferences(state.cursorRhythmConfig,index);
+ if(refs.repeats.length||refs.coda){
+  const affected=[...refs.repeats.map(({range:r})=>(isAlternateRepeat(r)?'alternate endings':'repeat')+' #'+(r.first+1)+'–#'+(r.last+1)),...(refs.coda?['D.S. al Coda']:[])];
+  if(!confirm('Ball #'+(index+1)+' anchors '+affected.join(' and ')+'. Delete this ball and remove only the indicated '+(affected.length===1?'navigation section':'navigation sections')+'? All other repeats/jumps stay. Cancel to keep the anchor and adjust its position instead.'))return false;
+ }
+ const next=previous.filter((_,i)=>i!==index);
+ if(!commitCursorDraft(next,Math.min(index,next.length-1),false,{removeRepeats:refs.repeats.map(r=>r.number),removeCoda:refs.coda}))return false;
+ cursorEditorStatus(state.cursorRhythmConfig&&next.length?'Ball removed. Remaining repeat/jump anchors preserved; regenerate rhythm timings before saving.':'Ball removed. All other timings preserved.');
+ return true;
 }
 function rhythmConfig(){
  if(!state.cursorRhythmConfig)state.cursorRhythmConfig={bpm:120,start:Number.isFinite(cursorDraft()[0]?.time)?cursorDraft()[0].time:0,defaultBeats:1};
@@ -414,15 +441,15 @@ function rhythmConfig(){
 function meterStorageContext(){return JSON.stringify([state.account||'local',state.local?state.localKey:state.pdf?.id])}
 function rhythmResult(){return calculateRhythmTimes(cursorDraft(),{...rhythmConfig(),duration:duration()})}
 function rhythmAllowed(){return state.role==='director'&&state.cursorEdit&&state.cursorPhase==='rhythm'&&!state.savingSync&&!state.markerEdit&&!state.dirty&&cursorReady()}
-function rhythmOption(select,value,includeDefault=false){
+function rhythmOption(select,value,includeDefault=false,kind=null){
  select.replaceChildren();
  if(includeDefault){let option=document.createElement('option');option.value='';option.textContent='Default';select.append(option)}
- for(const [beats,label] of RHYTHM_VALUES){const option=document.createElement('option');option.value=String(beats);option.textContent=label;select.append(option)}
- select.value=value==null?'':String(value);
+ for(const [beats,label,notationKind] of RHYTHM_CHOICES){const option=document.createElement('option');option.value=notationKind||String(beats);option.textContent=label;select.append(option)}
+ select.value=value==null?'':kind===DOTTED_QUARTER_TRIPLET&&value===1?kind:String(value);
 }
 function updateRhythmConfig(key,value){
  if(!rhythmAllowed())return;
- rhythmConfig()[key]=value;state.cursorRhythmNeedsGenerate=true;state.cursorDirty=true;renderCursorPoints();
+ if(key==='defaultBeats'){const choice=rhythmChoice(String(value));rhythmConfig().defaultBeats=choice.rhythmBeats;rhythmConfig().defaultNotationKind=choice.rhythmNotationKind}else rhythmConfig()[key]=value;state.cursorRhythmNeedsGenerate=true;state.cursorDirty=true;renderCursorPoints();
 }
 // Score meter is not itself a speed change: note values stay quarter-based
 // in the saved plan, so 6/8 with dotted-quarter = 80 is stored as quarter = 120.
@@ -525,6 +552,7 @@ function setRhythmPoints(indexes,values){
  if(!rhythmAllowed())return;
  const selected=new Set(indexes.filter(i=>Number.isInteger(i)&&cursorDraft()[i]));
  if(!selected.size)return;
+ if(Object.prototype.hasOwnProperty.call(values,'rhythmBeats')&&!Object.prototype.hasOwnProperty.call(values,'rhythmNotationKind'))values={...values,rhythmNotationKind:null};
  state.cursorDraft=cursorDraft().map((p,i)=>selected.has(i)?{...p,...values}:p);
  state.cursorRhythmNeedsGenerate=true;state.cursorDirty=true;renderCursorPoints();
  if(selected.size>1)cursorEditorStatus('Updated '+selected.size+' selected beats. Generate timings before saving.');
@@ -539,7 +567,7 @@ function openRhythmPalette(index,anchor,indexes=[index]){
  renderCursorPoints();
  const palette=$('rhythmPalette'),point=cursorDraft()[index],cfg=rhythmConfig(),targets=[...indexes];
  const apply=values=>setRhythmPoints(targets,values);
- const render=rest=>{palette.replaceChildren();const head=node('div',null,'rhythm-palette-head');head.append(node('b',targets.length>1?targets.length+' beats selected · choose duration':'Point '+(index+1)+' · choose duration'),btn('×',hideRhythmPalette));palette.append(head);const modes=node('div',null,'rhythm-palette-modes');for(const [r,l] of [[false,'Notes'],[true,'Rests']]){const b=btn(l,()=>render(r));b.setAttribute('aria-pressed',String(r===rest));b.classList.toggle('pressed',r===rest);modes.append(b)}palette.append(modes);const grid=node('div',null,'rhythm-palette-grid');for(const [beats] of RHYTHM_VALUES){const icon=rhythmNotation(beats,rest),b=btn('',()=>apply({rhythmBeats:beats,rhythmRest:rest}));b.innerHTML=icon.svg;b.append(node('span',icon.label.replace(/ (note|rest)$/,'')));b.setAttribute('aria-label',icon.label);b.title=icon.label;b.classList.toggle('pressed',targets.every(i=>(cursorDraft()[i].rhythmBeats??cfg.defaultBeats)===beats&&!!cursorDraft()[i].rhythmRest===rest));grid.append(b)}palette.append(grid);palette.append(btn('Use default',()=>apply({rhythmBeats:null,rhythmRest:false})));};
+ const render=rest=>{palette.replaceChildren();const head=node('div',null,'rhythm-palette-head');head.append(node('b',targets.length>1?targets.length+' beats selected · choose duration':'Point '+(index+1)+' · choose duration'),btn('×',hideRhythmPalette));palette.append(head);const modes=node('div',null,'rhythm-palette-modes');for(const [r,l] of [[false,'Notes'],[true,'Rests']]){const b=btn(l,()=>render(r));b.setAttribute('aria-pressed',String(r===rest));b.classList.toggle('pressed',r===rest);modes.append(b)}palette.append(modes);const grid=node('div',null,'rhythm-palette-grid');for(const [beats,,kind] of RHYTHM_CHOICES){const icon=rhythmNotation(beats,rest,kind),b=btn('',()=>apply({rhythmBeats:beats,rhythmRest:rest,rhythmNotationKind:kind}));b.innerHTML=icon.svg;b.append(node('span',icon.label.replace(/ (note|rest)$/,'')));b.setAttribute('aria-label',icon.label);b.title=icon.label;b.classList.toggle('pressed',targets.every(i=>(cursorDraft()[i].rhythmBeats??cfg.defaultBeats)===beats&&((cursorDraft()[i].rhythmBeats==null?cfg.defaultNotationKind:cursorDraft()[i].rhythmNotationKind)||null)===kind&&!!cursorDraft()[i].rhythmRest===rest));grid.append(b)}palette.append(grid);palette.append(btn('Use default',()=>apply({rhythmBeats:null,rhythmRest:false})));};
  render(!!point.rhythmRest);palette.hidden=false;const r=score.getBoundingClientRect(),p=palette.getBoundingClientRect();palette.style.left=clamp(anchor.left-r.left,4,Math.max(4,r.width-p.width-4))+'px';palette.style.top=clamp(anchor.bottom-r.top+6>r.height-p.height-4?anchor.top-r.top-p.height-6:anchor.bottom-r.top+6,4,Math.max(4,r.height-p.height-4))+'px';
 }
 function toggleRhythmMulti(){if(!rhythmAllowed())return;clearRhythmSelection();rhythmMultiMode=true;state.cursorSelected=-1;renderCursorPoints()}
@@ -548,13 +576,20 @@ function applySelectedRhythm(){if(!rhythmAllowed()||cursorLineMode||state.cursor
 function beginRepeatPick(alternate=false){
  if(!rhythmAllowed())return;
  clearRhythmSelection();cursorLineMode=null;cursorLineStart=null;
- state.cursorRepeatPick=alternate===true?{kind:'alternate',first:null,firstEnding:null,secondEnding:null,last:null}:{first:null,last:null};
+ state.cursorRepeatPick=alternate==='coda'?{kind:'coda',segno:null,ds:null,toCoda:null,coda:null}:alternate===true?{kind:'alternate',first:null,firstEnding:null,secondEnding:null,last:null}:{first:null,last:null};
  renderCursorPoints();
 }
 function chooseRepeatBeat(index){
  if(!state.cursorRepeatPick)return false;
  if(!rhythmAllowed())return true;
  const pick=state.cursorRepeatPick;
+ if(pick.kind==='coda'){
+  if(pick.segno===null)pick.segno=index;
+  else if(pick.ds===null){if(index<=pick.segno){toast('Choose D.S. after the Segno beat.');return true}pick.ds=index;}
+  else if(pick.toCoda===null){if(index<pick.segno||index>=pick.ds){toast('Choose To Coda between Segno and D.S.');return true}pick.toCoda=index;}
+  else{if(index<=pick.ds){toast('Choose the Coda first beat after D.S.');return true}pick.coda=index;}
+  renderCursorPoints();return true;
+ }
  if(pick.first===null){pick.first=index;renderCursorPoints();return true}
  if(pick.kind==='alternate'){
   if(pick.firstEnding===null){
@@ -570,18 +605,24 @@ function chooseRepeatBeat(index){
 function applyRepeatSection(){
  if(!rhythmAllowed())return;
  const pick=state.cursorRepeatPick,alternate=pick?.kind==='alternate',plays=alternate?2:Number($('cursorRepeatPlays').value);
+ if(pick?.kind==='coda'){
+  if(pick.coda==null)return;
+  const cfg=rhythmConfig(),{segno,toCoda,ds,coda}=pick,route={segno,toCoda,ds,coda};
+  if(!repeatOrder(cursorDraft().length,cfg.repeats||[],route)){toast('D.S. al Coda conflicts with a repeat. Repeats cannot cross D.S./Coda or lie in the skipped section; alternate endings cannot overlap the returning Segno–To Coda section.');return}
+  cfg.coda=route;state.cursorRepeatPick=null;state.cursorRhythmNeedsGenerate=true;state.cursorDirty=true;renderCursorPoints();return;
+ }
  if(pick?.first==null||pick.last==null||alternate&&pick.secondEnding==null)return;
  const cfg=rhythmConfig(),next={first:pick.first,last:pick.last,plays,...(alternate?{firstEnding:pick.firstEnding,secondEnding:pick.secondEnding}:{})};
  const repeats=[...(cfg.repeats||[]),next].sort((a,b)=>a.first-b.first);
- if(!repeatOrder(cursorDraft().length,repeats)){toast('Repeat ranges cannot overlap. Remove the conflicting repeat first, or choose a different range (max 5,000 playback points).');return}
+ if(!repeatOrder(cursorDraft().length,repeats,cfg.coda??null)){toast(cfg.coda?'This repeat conflicts with D.S. al Coda or another repeat; remove the conflicting route or choose a different range.':'Repeat ranges cannot overlap. Remove the conflicting repeat first, or choose a different range (max 5,000 playback points).');return}
  cfg.repeats=repeats;state.cursorRepeatPick=null;state.cursorRhythmNeedsGenerate=true;state.cursorDirty=true;renderCursorPoints();
 }
 function renderRepeatControls(canEdit){
- const cfg=rhythmConfig(),pick=state.cursorRepeatPick,repeats=cfg.repeats||[],alt=pick?.kind==='alternate';
- $('cursorRepeatStart').disabled=!canEdit;$('cursorAlternateStart').disabled=!canEdit;$('cursorRepeatApply').disabled=!canEdit||pick?.first==null||pick.last==null;$('cursorRepeatCancel').hidden=!pick;
- $('cursorRepeatPlaysLabel').hidden=alt;text('cursorRepeatApply',alt?'Apply alternate endings':'Apply repeat');
- const hint=alt?(pick.first===null?'Click the repeat start on the PDF.':pick.firstEnding===null?'Repeat start #'+(pick.first+1)+'; click the first beat of ending 1.':pick.secondEnding===null?'Ending 1 starts #'+(pick.firstEnding+1)+'; click the first beat of ending 2.':'Repeat #'+(pick.first+1)+' → ending 1 #'+(pick.firstEnding+1)+' → repeat main → ending 2 #'+(pick.secondEnding+1)+'. Apply to confirm.'):
-  pick?(pick.first===null?'Click the first beat on the PDF.':pick.last===null?'First #'+(pick.first+1)+'; click the last beat.':'Beats #'+(pick.first+1)+'–#'+(pick.last+1)+' selected. Enter total plays and apply.'):'Choose a standard repeat or alternate endings across any rows/pages.';
+ const cfg=rhythmConfig(),pick=state.cursorRepeatPick,repeats=cfg.repeats||[],alt=pick?.kind==='alternate',codaPick=pick?.kind==='coda';
+ $('cursorRepeatStart').disabled=!canEdit;$('cursorAlternateStart').disabled=!canEdit;$('cursorCodaStart').disabled=!canEdit;text('cursorCodaStart',cfg.coda?'Replace D.S. al Coda':'D.S. al Coda');$('cursorRepeatApply').disabled=!canEdit||(codaPick?pick.coda==null:pick?.first==null||pick.last==null);$('cursorRepeatCancel').hidden=!pick;
+ $('cursorRepeatPlaysLabel').hidden=alt||codaPick;text('cursorRepeatApply',codaPick?'Apply D.S. al Coda':alt?'Apply alternate endings':'Apply repeat');
+ const hint=codaPick?(pick.segno===null?'1/4 · Click Segno: first beat to return to.':pick.ds===null?'2/4 · Click the beat immediately BEFORE D.S. al Coda.':pick.toCoda===null?'3/4 · Go back and click the beat immediately BEFORE To Coda.':pick.coda===null?'4/4 · Click Coda: first beat of the ending.':'D.S. after #'+(pick.ds+1)+' → Segno #'+(pick.segno+1)+' → To Coda after #'+(pick.toCoda+1)+' → Coda #'+(pick.coda+1)+'. Apply to confirm.'):alt?(pick.first===null?'Click the repeat start on the PDF.':pick.firstEnding===null?'Repeat start #'+(pick.first+1)+'; click the first beat of ending 1.':pick.secondEnding===null?'Ending 1 starts #'+(pick.firstEnding+1)+'; click the first beat of ending 2.':'Repeat #'+(pick.first+1)+' → ending 1 #'+(pick.firstEnding+1)+' → repeat main → ending 2 #'+(pick.secondEnding+1)+'. Apply to confirm.'):
+  pick?(pick.first===null?'Click the first beat on the PDF.':pick.last===null?'First #'+(pick.first+1)+'; click the last beat.':'Beats #'+(pick.first+1)+'–#'+(pick.last+1)+' selected. Enter total plays and apply.'):'Choose a repeat, alternate endings, or D.S. al Coda across any rows/pages.';
  text('cursorRepeatStatus',hint);
  const list=$('cursorRepeatList');list.replaceChildren();
  for(let i=0;i<repeats.length;i++){
@@ -590,6 +631,15 @@ function renderRepeatControls(canEdit){
    '#'+(r.first+1)+'–#'+(r.last+1)+' · '+r.plays+'×';
   row.append(node('span',label,'tiny'),btn('Remove',()=>{if(!rhythmAllowed())return;cfg.repeats=cfg.repeats.filter((_,j)=>i!==j);state.cursorRhythmNeedsGenerate=true;state.cursorDirty=true;renderCursorPoints()}));list.append(row);
  }
+ if(cfg.coda){
+  const r=cfg.coda,row=node('div',null,'actions');
+  row.append(node('span','D.S. al Coda · Segno #'+(r.segno+1)+' · D.S. after #'+(r.ds+1)+' · To Coda after #'+(r.toCoda+1)+' · Coda #'+(r.coda+1),'tiny'),btn('Remove D.S.',()=>{if(!rhythmAllowed())return;delete cfg.coda;state.cursorRhythmNeedsGenerate=true;state.cursorDirty=true;renderCursorPoints()}));list.append(row);
+ }
+}
+function codaAnchorAt(index){
+ const route=state.cursorRepeatPick?.kind==='coda'?state.cursorRepeatPick:state.cursorRhythmConfig?.coda;
+ if(!route)return [];
+ return [['segno','Segno'],['ds','D.S.'],['toCoda','To Coda'],['coda','Coda']].filter(([key])=>route[key]===index).map(([,label])=>label);
 }
 function repeatEndingAt(index){
  const ranges=[...(state.cursorRhythmConfig?.repeats||[]),state.cursorRepeatPick].filter(Boolean);
@@ -603,7 +653,7 @@ function changeSwingFeel(selectedOnly){
  if(!rhythmAllowed()||cursorLineMode||state.cursorRepeatPick)return;
  const selected=selectedOnly?selectedRhythmIndexes():null;
  const feel=$('cursorSwingFeel').value;
- const result=applySwingFeel(cursorDraft(),{feel,defaultBeats:rhythmConfig().defaultBeats,selected,repeats:rhythmConfig().repeats||[]});
+ const result=applySwingFeel(cursorDraft(),{feel,defaultBeats:rhythmConfig().defaultBeats,selected,repeats:rhythmConfig().repeats||[],coda:rhythmConfig().coda??null});
  if(!result.ok){toast(result.error);return}
  state.cursorDraft=result.points;state.cursorRhythmNeedsGenerate=true;state.cursorDirty=true;renderCursorPoints();
  cursorEditorStatus('Changed '+result.count+' eighth-note pair(s). Generate timings, then save.');
@@ -625,7 +675,7 @@ function renderRhythmControls(active,canEdit,points){
  $('cursorMeterPulse').disabled=!canEdit;text('cursorMeterHint',meterSummary(meter)+'. Changing meter alone keeps existing note timing. Use the meter pulse to set the default duration.');
  renderScoreMarkings(canEdit);
  $('cursorRhythmStart').value=Number.isFinite(cfg.start)?cfg.start:'';
- rhythmOption($('cursorRhythmDefault'),cfg.defaultBeats);
+ rhythmOption($('cursorRhythmDefault'),cfg.defaultBeats,false,cfg.defaultNotationKind);
  $('cursorRhythmGenerate').disabled=!canEdit||!result.ok||!!state.cursorRepeatPick;
  $('cursorRhythmPlayhead').disabled=!canEdit;
  $('cursorRhythmReset').disabled=!canEdit;
@@ -652,13 +702,13 @@ function generateRhythmTiming(){
 function renderCursorPoints(){
  hideRhythmPalette();
  const ready=cursorReady(),editing=state.cursorEdit,canEdit=state.role==='director'&&ready&&!state.markerEdit&&!state.dirty&&!state.savingSync;
- const points=cursorDraft(),progress=cursorDraftProgress(points),next=pendingCursorIndex(points),placement=state.cursorPhase==='placement',rhythm=state.cursorPhase==='rhythm',selected=points[state.cursorSelected];
+ const points=cursorDraft(),skipped=state.cursorRhythmConfig?.coda?points.filter(p=>p.rhythmSkipped).length:0,progress=cursorDraftProgress(points),pending=Math.max(0,progress.pending-skipped),next=pendingCursorIndex(points),placement=state.cursorPhase==='placement',rhythm=state.cursorPhase==='rhythm',selected=points[state.cursorSelected];
  renderBoundaryControls(editing,placement,canEdit);
- text('cursorCount',progress.timed+'/'+progress.total+' timed');text('cursorEdit',editing?'Finish Rhythm Guide edit':'Edit Rhythm Guide');
- $('cursorEdit').disabled=!canEdit||state.cursorShiftPending;$('cursorEdit').classList.toggle('pressed',editing);$('cursorSave').disabled=!canEdit||!state.cursorDirty||!!state.cursorRepeatPick||(progress.pending>0||state.cursorRhythmNeedsGenerate);text('cursorSave',state.cursorShiftPending?'Save offset':'Save guide & reuse');$('cursorClear').disabled=!canEdit||!editing||!points.length;
+ text('cursorCount',progress.timed+'/'+(progress.total-skipped)+' timed'+(skipped?' · '+skipped+' skipped':''));text('cursorEdit',editing?'Finish Rhythm Guide edit':'Edit Rhythm Guide');
+ $('cursorEdit').disabled=!canEdit||state.cursorShiftPending;$('cursorEdit').classList.toggle('pressed',editing);$('cursorSave').disabled=!canEdit||!state.cursorDirty||!!state.cursorRepeatPick||(pending>0||state.cursorRhythmNeedsGenerate);text('cursorSave',state.cursorShiftPending?'Save offset':'Save guide & reuse');$('cursorClear').disabled=!canEdit||!editing||!points.length;
  const tools=$('cursorPassTools');tools.hidden=!editing;renderLineCopyTools(editing,canEdit,points);
  $('cursorGuideCountTools').hidden=!(editing&&canEdit&&placement&&state.cursorGuideCountPending&&!state.visualSpacing);
- $('cursorPlacement').classList.toggle('pressed',placement);$('cursorTiming').classList.toggle('pressed',!placement&&!rhythm);$('cursorRhythm').classList.toggle('pressed',rhythm);$('cursorRhythm').disabled=!canEdit||!points.length;$('cursorPlacement').disabled=!canEdit;$('cursorTiming').disabled=!canEdit||!points.length;
+ $('cursorPlacement').classList.toggle('pressed',placement);$('cursorTiming').classList.toggle('pressed',!placement&&!rhythm);$('cursorRhythm').classList.toggle('pressed',rhythm);$('cursorRhythm').disabled=!canEdit||!points.length;$('cursorPlacement').disabled=!canEdit;$('cursorTiming').disabled=!canEdit||!points.length||hasNavigationMarks();$('cursorTiming').title=hasNavigationMarks()?'Manual timing is unavailable while repeats or jumps are defined. Use Rhythm notation and Generate.':'';
  $('cursorAlignment').disabled=!canEdit||!placement;$('cursorAlignment').hidden=!placement;
  $('cursorGuide').hidden=!placement;$('cursorGuide').disabled=!canEdit||!placement;
  text('cursorAlignmentStatus',placement?(state.cursorGuideStage==='start'?'Click line start':state.cursorGuideStage==='end'?'Click line end':state.cursorAlignment?'Aligned to row · P'+state.cursorAlignment.page:'Choose Set line guide, or click an existing row.'):'');
@@ -683,23 +733,23 @@ function renderCursorPoints(){
  renderVisualSpacing(editing&&placement&&canEdit);
  if(editing)points.forEach((point,i)=>{
   const row=node('div',null,'cursor-point-row cursor-plan-row');if(rhythm?rhythmPointSelected(i):placement?placementPointSelected(i):i===state.cursorSelected)row.classList.add('selected');
-  const choose=btn('#'+(i+1)+' · P'+point.page+' · '+(point.time===null?'Pending':point.time.toFixed(2)+'s'),e=>{if(pickCopyLine(i)||cursorLineMode||rhythm&&chooseRepeatBeat(i))return;if(rhythm)selectRhythmPoint(i,e);else if(placement)selectPlacementPoint(i,e);else{state.cursorSelected=i;renderCursorPoints()}});choose.setAttribute('aria-pressed',String(rhythm?rhythmPointSelected(i):placement?placementPointSelected(i):i===state.cursorSelected));choose.disabled=!canEdit;
+  const choose=btn('#'+(i+1)+' · P'+point.page+' · '+(point.rhythmSkipped?'Skipped':point.time===null?'Pending':point.time.toFixed(2)+'s'),e=>{if(pickCopyLine(i)||cursorLineMode||rhythm&&chooseRepeatBeat(i))return;if(rhythm)selectRhythmPoint(i,e);else if(placement)selectPlacementPoint(i,e);else{state.cursorSelected=i;renderCursorPoints()}});choose.setAttribute('aria-pressed',String(rhythm?rhythmPointSelected(i):placement?placementPointSelected(i):i===state.cursorSelected));choose.disabled=!canEdit;
   const seek=btn('Seek',()=>seekTo(point.time,true));seek.disabled=point.time===null;
-  const up=btn('↑',()=>movePlannedCursor(i,i-1)),down=btn('↓',()=>movePlannedCursor(i,i+1)),del=btn('×',()=>{if(!canEdit)return;const copy=points.filter((_,j)=>i!==j);commitCursorDraft(copy,Math.min(i,copy.length-1))},'danger');
+  const up=btn('↑',()=>movePlannedCursor(i,i-1)),down=btn('↓',()=>movePlannedCursor(i,i+1)),del=btn('×',()=>{if(canEdit)deletePlannedCursor(i)},'danger');
   up.title='Move point earlier (moved point needs timing)';down.title='Move point later (moved point needs timing)';up.disabled=!canEdit||!placement||i===0;down.disabled=!canEdit||!placement||i===points.length-1;del.disabled=!canEdit;
   if(rhythm){
    row.classList.add('cursor-rhythm-row');
-   const value=document.createElement('select');value.setAttribute('aria-label','Rhythm for point '+(i+1));rhythmOption(value,point.rhythmBeats,true);value.disabled=!canEdit;
-   value.onchange=()=>setRhythmPoint(i,{rhythmBeats:value.value===''?null:Number(value.value)});
-   const forecast=node('span',rhythmPreview?.ok?'→ '+rhythmPreview.points[i].time.toFixed(2)+'s':'—','tiny');
+   const value=document.createElement('select');value.setAttribute('aria-label','Rhythm for point '+(i+1));rhythmOption(value,point.rhythmBeats,true,point.rhythmNotationKind);value.disabled=!canEdit;
+   value.onchange=()=>setRhythmPoint(i,rhythmChoice(value.value));
+   const forecast=node('span',rhythmPreview?.ok?(rhythmPreview.points[i].time===null?'Skipped':'→ '+rhythmPreview.points[i].time.toFixed(2)+'s'):'—','tiny');
    row.append(choose,value,forecast);
   }else row.append(choose,seek,up,down,del);list.append(row);
-  const page=state.pages.get(point.page);if(page){const dot=node('div',null,'pdf-cursor-draft');if(point.time===null)dot.classList.add('pending');if(rhythm?rhythmPointSelected(i):placement?placementPointSelected(i):i===state.cursorSelected||i===next)dot.classList.add('selected');dot.dataset.point=String(i+1);dot.style.left=point.x*100+'%';dot.style.top=point.y*100+'%';dot.setAttribute('aria-hidden','true');if(rhythm&&canEdit){const icon=rhythmNotation(point.rhythmBeats??rhythmConfig().defaultBeats,!!point.rhythmRest);dot.classList.add('pdf-rhythm-notation');dot.innerHTML=icon.svg;dot.setAttribute('aria-hidden','false');dot.setAttribute('role','button');dot.setAttribute('aria-pressed',String(rhythmPointSelected(i)));dot.setAttribute('tabindex','0');dot.setAttribute('aria-label','Edit rhythm point '+(i+1)+': '+icon.label);dot.title=icon.label;if((state.cursorRhythmConfig?.repeats||[]).some(r=>i>=r.first&&i<=r.last)||state.cursorRepeatPick?.first===i||state.cursorRepeatPick?.last===i)dot.classList.add('repeat-beat');const ending=repeatEndingAt(i);if(ending){dot.classList.add(ending);dot.title=icon.label+' · '+(ending==='first-ending'?'First ending begins':'Second ending begins')}dot.onclick=e=>{e.stopPropagation();if(!pickCopyLine(i)&&!handleLinePick(e,point.page)&&!chooseRepeatBeat(i))selectRhythmPoint(i,e,dot.getBoundingClientRect())};dot.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();if(!pickCopyLine(i)&&!cursorLineMode&&!chooseRepeatBeat(i))selectRhythmPoint(i,e,dot.getBoundingClientRect())}}}else if(placement&&canEdit){dot.setAttribute('aria-hidden','false');dot.setAttribute('role','button');dot.setAttribute('tabindex','0');dot.setAttribute('aria-pressed',String(placementPointSelected(i)));dot.setAttribute('aria-label','Select ball '+(i+1)+' on page '+point.page);dot.title='Drag along row · Alt-drag to move freely';dot.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();if(pickCopyLine(i)||cursorLineMode)return;selectPlacementPoint(i,e)}};dot.onpointerdown=e=>dragCursorDot(dot,e,i);dot.onclick=e=>{e.stopPropagation();if(pickCopyLine(i)||handleLinePick(e,point.page))return;if(state.cursorGuideStage||state.boundaryPick||state.visualSpacing)addCursorPoint(e,point.page)};dot.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();if(cursorLineMode||state.visualSpacing)return;const copy=cursorDraft().filter((_,j)=>j!==i);commitCursorDraft(copy,Math.min(i,copy.length-1));cursorEditorStatus('Point removed. All other timings preserved.')}}page.div.append(dot)}
+  const page=state.pages.get(point.page);if(page){const dot=node('div',null,'pdf-cursor-draft');if(point.rhythmSkipped)dot.classList.add('coda-skipped');else if(point.time===null)dot.classList.add('pending');if(rhythm?rhythmPointSelected(i):placement?placementPointSelected(i):i===state.cursorSelected||i===next)dot.classList.add('selected');dot.dataset.point=String(i+1);dot.style.left=point.x*100+'%';dot.style.top=point.y*100+'%';dot.setAttribute('aria-hidden','true');if(rhythm&&canEdit){const icon=rhythmNotation(point.rhythmBeats??rhythmConfig().defaultBeats,!!point.rhythmRest,point.rhythmBeats==null?rhythmConfig().defaultNotationKind:point.rhythmNotationKind);dot.classList.add('pdf-rhythm-notation');dot.innerHTML=icon.svg;dot.setAttribute('aria-hidden','false');dot.setAttribute('role','button');dot.setAttribute('aria-pressed',String(rhythmPointSelected(i)));dot.setAttribute('tabindex','0');dot.setAttribute('aria-label','Edit rhythm point '+(i+1)+': '+icon.label);dot.title=icon.label;if((state.cursorRhythmConfig?.repeats||[]).some(r=>i>=r.first&&i<=r.last)||state.cursorRepeatPick?.first===i||state.cursorRepeatPick?.last===i)dot.classList.add('repeat-beat');const ending=repeatEndingAt(i);if(ending){dot.classList.add(ending);dot.title=icon.label+' · '+(ending==='first-ending'?'First ending begins':'Second ending begins')}const anchors=codaAnchorAt(i);if(anchors.length){dot.classList.add('coda-anchor');dot.dataset.codaLabel=anchors.join(' / ');dot.title+=' · '+anchors.join(' / ');}dot.onclick=e=>{e.stopPropagation();if(!pickCopyLine(i)&&!handleLinePick(e,point.page)&&!chooseRepeatBeat(i))selectRhythmPoint(i,e,dot.getBoundingClientRect())};dot.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();if(!pickCopyLine(i)&&!cursorLineMode&&!chooseRepeatBeat(i))selectRhythmPoint(i,e,dot.getBoundingClientRect())}}}else if(placement&&canEdit){dot.setAttribute('aria-hidden','false');dot.setAttribute('role','button');dot.setAttribute('tabindex','0');dot.setAttribute('aria-pressed',String(placementPointSelected(i)));dot.setAttribute('aria-label','Select ball '+(i+1)+' on page '+point.page);const anchor=cursorAnchorReferences(state.cursorRhythmConfig,i);dot.title='Drag along row · Alt-drag to move freely'+(anchor.repeats.length||anchor.coda?' · Repeat/jump anchor (deletion requires confirmation)':'');if(anchor.repeats.length||anchor.coda)dot.classList.add('rhythm-anchor-ball');dot.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();if(pickCopyLine(i)||cursorLineMode)return;selectPlacementPoint(i,e)}};dot.onpointerdown=e=>dragCursorDot(dot,e,i);dot.onclick=e=>{e.stopPropagation();if(pickCopyLine(i)||handleLinePick(e,point.page))return;if(state.cursorGuideStage||state.boundaryPick||state.visualSpacing)addCursorPoint(e,point.page)};dot.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();if(cursorLineMode||state.visualSpacing)return;deletePlannedCursor(i)}}page.div.append(dot)}
  });
  const details=$('cursorSelectedFields');details.hidden=!editing||!selected||(rhythm&&selectedRhythmIndexes().length>1)||(placement&&groupIds.length>1);details.replaceChildren();
  if(editing&&selected&&(!rhythm||selectedRhythmIndexes().length<=1)&&(!placement||groupIds.length<=1)){
   const index=state.cursorSelected;
-  const adjust=(k,v)=>{if(!canEdit||!Number.isFinite(v)||state.visualSpacing)return;const geometry=restrictGeometry({...cursorDraft()[index],[k]:v});const result=k==='page'?moveCursorGeometry(cursorDraft(),index,geometry):moveCursorGeometryOnly(cursorDraft(),index,geometry);if(result.ok)commitCursorDraft(result.points,result.index);else toast(result.error)};
+  const adjust=(k,v)=>{if(!canEdit||!Number.isFinite(v)||state.visualSpacing)return;const geometry=restrictGeometry({...cursorDraft()[index],[k]:v});const result=moveCursorGeometryOnly(cursorDraft(),index,geometry);if(result.ok)commitCursorDraft(result.points,result.index);else toast(result.error)};
   if(rhythm){
    const t=node('label','Tempo change at point #'+(index+1)+' (optional BPM)','tiny'),input=document.createElement('input'),unit=document.createElement('select');
    const pointUnit=selected.rhythmTempoUnit||rhythmConfig().rhythmTempoUnit||1;
@@ -710,18 +760,18 @@ function renderCursorPoints(){
    mInput.type='text';mInput.value=selected.rhythmMeter||'';mInput.placeholder='Keep '+current.signature;mInput.setAttribute('aria-label','Time signature change at selected point');mInput.disabled=!canEdit;mInput.onchange=()=>setPointMeter(index,mInput.value.trim());meter.append(mInput);
    const pulse=btn('Set this beat to meter pulse',()=>setRhythmPoint(index,{rhythmBeats:current.pulse}));pulse.disabled=!canEdit||!RHYTHM_VALUES.some(([v])=>v===current.pulse);
    details.append(meter,node('span',meterSummary(current),'tiny'),pulse);
-   const calibrate=btn('Match selected beat to playhead',calibrateRhythmTiming);calibrate.disabled=!canEdit||index===0;
+   const calibrate=btn('Match selected beat to playhead',calibrateRhythmTiming);calibrate.disabled=!canEdit||index===0||!!selected.rhythmSkipped;
    calibrate.title='Set the first beat correctly, then select a later beat and pause at its onset (first occurrence for repeats). Recalculates tempo without moving score points.';
    details.append(calibrate,node('span','For timing drift: select a later beat and pause at its actual onset, then match and Generate timings. First beat stays fixed.','tiny'));
    const clear=btn('Clear tempo change',()=>setRhythmPoint(index,{rhythmTempo:null,rhythmTempoUnit:null}));clear.disabled=selected.rhythmTempo==null;details.append(clear);
   }else if(placement)details.append(field('Page',selected.page,1,state.doc.numPages,1,v=>adjust('page',clamp(Math.round(v),1,state.doc.numPages))),field('X %',(selected.x*100).toFixed(2),0,100,'.1',v=>adjust('x',clamp(v/100,0,1))),field('Y %',(selected.y*100).toFixed(2),0,100,'.1',v=>adjust('y',clamp(v/100,0,1))));
-  else {const t=node('label','Time (seconds)','tiny'),input=document.createElement('input');input.type='number';input.min=0;input.max=duration();input.step='.01';input.value=selected.time===null?'':selected.time.toFixed(3);input.setAttribute('aria-label','Selected Rhythm Guide time (seconds)');input.onchange=()=>{if(input.value.trim()!=='')recordPlannedCursor(index,Number(input.value));else renderCursorPoints()};t.append(input);details.append(t);const reset=btn('Clear selected time',()=>{if(!canEdit)return;const copy=cursorDraft().map((p,i)=>i===index?{...p,time:null}:p);commitCursorDraft(copy,index)});reset.disabled=!canEdit||selected.time===null;details.append(reset)}
+  else {const t=node('label','Time (seconds)','tiny'),input=document.createElement('input');input.type='number';input.min=0;input.max=duration();input.step='.01';input.value=selected.time===null?'':selected.time.toFixed(3);input.setAttribute('aria-label','Selected Rhythm Guide time (seconds)');input.onchange=()=>{if(input.value.trim()!=='')recordPlannedCursor(index,Number(input.value));else renderCursorPoints()};t.append(input);details.append(t);const reset=btn('Clear selected time',()=>{if(!canEdit||hasNavigationMarks())return;const copy=cursorDraft().map((p,i)=>i===index?{...p,time:null}:p);commitCursorDraft(copy,index)});reset.disabled=!canEdit||selected.time===null;details.append(reset)}
  }
  renderCursorStartMarker();updateScoreCursor();
 }
 function setCursorPass(pass){
  if(state.role!=='director'||!state.cursorEdit||state.savingSync||!cursorReady()||(pass!=='placement'&&!cursorDraft().length))return;
- if(pass!=='rhythm'&&state.cursorRhythmConfig?.repeats?.length){toast('Remove repeat sections before changing point order or recording manual timing.');return}
+ if(pass==='timing'&&hasNavigationMarks()){toast('Manual timing is unavailable while repeats or jumps are defined. Use Rhythm notation and Generate. Position editing remains available.');return}
  clearRhythmSelection();clearPlacementSelection();state.cursorRepeatPick=null;state.cursorGuideCountPending=null;cursorLineMode=null;cursorLineStart=null;state.cursorPhase=pass;state.boundaryPick=null;state.boundaryStart=null;
  if(pass==='placement'){audioEl.pause();cancelCount();cancelJump();state.auto=false;state.cursorAlignment=null;state.cursorGuideStage=null;state.cursorGuideStart=null;if(!state.cursorGuides?.length)rebuildCursorGuides();}
  else if(pass==='rhythm'){audioEl.pause();cancelCount();cancelJump();state.auto=false;if(state.cursorSelected<0)state.cursorSelected=0;rhythmConfig();}
@@ -735,7 +785,7 @@ function toggleCursorEdit(){
  if(state.markerEdit||state.dirty){toast('Save and exit sync line editing first.');return}
  if(!state.cursorEdit){
   if(state.drawMode)setDrawMode(false,false);
-  if(state.cursorDraft===null){const restored=restoreMeterMetadata(localStorage,meterStorageContext(),state.cfg?.cursorRhythm,state.cursorPoints,restoreVoltaMetadata(localStorage,meterStorageContext(),state.cfg?.cursorRhythm,state.cursorPoints,restoreRhythmPlan(state.cfg?.cursorRhythm,state.cursorPoints)));state.cursorDraft=restored?.draft??createCursorDraft(state.cursorPoints);state.cursorRhythmConfig=restored?.cfg??null;state.cursorRhythmNeedsGenerate=false;state.cursorTimedDraft=state.cursorDraft.filter(p=>Number.isFinite(p.time))}
+  if(state.cursorDraft===null){const restored=restoreDottedMetadata(localStorage,meterStorageContext(),state.cfg?.cursorRhythm,state.cursorPoints,restoreMeterMetadata(localStorage,meterStorageContext(),state.cfg?.cursorRhythm,state.cursorPoints,restoreVoltaMetadata(localStorage,meterStorageContext(),state.cfg?.cursorRhythm,state.cursorPoints,restoreRhythmPlan(state.cfg?.cursorRhythm,state.cursorPoints))));state.cursorDraft=restored?.draft??createCursorDraft(state.cursorPoints);state.cursorRhythmConfig=restored?.cfg??null;state.cursorRhythmNeedsGenerate=false;state.cursorTimedDraft=state.cursorDraft.filter(p=>Number.isFinite(p.time))}
   state.cursorAutoBefore=state.auto;state.cursorEdit=true;setCursorPass(state.cursorRhythmConfig&&state.cursorDraft.length?'rhythm':'placement');
  }else{
   state.cursorEdit=false;state.boundaryPick=null;state.boundaryStart=null;clearRhythmSelection();clearPlacementSelection();state.cursorGuideCountPending=null;cursorLineMode=null;cursorLineStart=null;if(state.cursorAutoBefore!==null)state.auto=state.cursorAutoBefore;state.cursorAutoBefore=null;renderCursorPoints();renderTimelineMarkers();updateControls();if(state.auto)syncToTime(true);
@@ -750,9 +800,8 @@ function fillGuideCount(){
  const beats=Array.from({length:count},(_,i)=>({fraction:count===1?0:i/(count-1),rhythmBeats:null,rhythmRest:false}));
  const cfg=rhythmConfig(),result=pasteCursorLine(cursorDraft(),{beats},{page:guide.page,x:guide.start,y:guide.y},{page:guide.page,x:guide.end,y:guide.y},cfg.repeats||[]);
  if(!result.ok){toast(result.error);return}
- if(cfg.repeats?.length)cfg.repeats=result.repeats;
- state.cursorGuideCountPending=null;state.cursorRhythmNeedsGenerate=true;
- commitCursorDraft(result.points,result.index);cursorEditorStatus('Placed '+count+' evenly spaced beats. Set rhythm notation and generate timings, or record manually.');
+ if(!commitCursorDraft(result.points,result.index))return;
+ state.cursorGuideCountPending=null;state.cursorRhythmNeedsGenerate=true;renderCursorPoints();cursorEditorStatus('Placed '+count+' evenly spaced beats. Set rhythm notation and generate timings.');
 }
 function startVisualSpacing(kind){
  if(!placementAllowed())return;
@@ -817,8 +866,8 @@ function pickVisualSpacing(g){
 function confirmVisualSpacing(){
  const m=state.visualSpacing;if(!placementAllowed()||!m?.locked||!m.result?.ok)return;
  if(m.base!==cursorDraft()){cancelVisualSpacing();toast('The draft changed. Pick spacing again.');return}
- const r=m.result;state.visualSpacing=null;
- if(m.kind==='new'){const cfg=rhythmConfig();state.cursorAlignment={page:m.guide.page,y:m.guide.y};if(cfg.repeats?.length&&r.repeats)cfg.repeats=r.repeats;state.cursorGuideCountPending=null;state.cursorRhythmNeedsGenerate=true;commitCursorDraft(r.points,r.index);cursorEditorStatus('Placed '+m.count+' balls from the two visual anchors. Set rhythm notation next.')}
+ const r=m.result;
+ if(m.kind==='new'){rhythmConfig();if(!commitCursorDraft(r.points,r.index))return;state.cursorAlignment={page:m.guide.page,y:m.guide.y};state.cursorGuideCountPending=null;state.cursorRhythmNeedsGenerate=true;renderCursorPoints();cursorEditorStatus('Placed '+m.count+' balls from the two visual anchors. Set rhythm notation next.')}
  else{commitCursorDraft(r.points,state.cursorSelected,true);$('cursorGroupGap').value=String(Number((r.gap*100).toFixed(3)));cursorEditorStatus('Updated visual spacing for '+m.count+' balls. Rhythm and timing unchanged.')}
 }
 function prepareBoundaryRow(guide){
@@ -857,22 +906,22 @@ function addCursorPoint(event,page){
  if(!planned.ok){toast(planned.error);return}
  state.cursorAlignment=planned.alignment;
  if(!guide)state.cursorGuides=[...(state.cursorGuides||[]),{...planned.alignment,...geometryBounds(planned.alignment)}];
- commitCursorDraft(planned.points,planned.index);
+ if(!commitCursorDraft(planned.points,planned.index))return;
  cursorEditorStatus('Planned point #'+(planned.index+1)+' · timestamp pending. Other timings unchanged.');
 }
 function addSpacedCursorPoint(){
  if(state.role!=='director'||!state.cursorEdit||state.cursorPhase!=='placement'||state.savingSync||cursorLineMode||state.boundaryPick||state.visualSpacing||placementMultiMode||!cursorReady())return;
  const result=planSpacedCursorPoint(cursorDraft(),state.cursorAlignment?{...state.cursorAlignment,...geometryBounds(state.cursorAlignment)}:null,Number($('cursorSpacing').value));
  if(!result.ok){cursorEditorStatus(result.error);toast(result.error);return}
- state.cursorAlignment=result.alignment;commitCursorDraft(result.points,result.index);
+ state.cursorAlignment=result.alignment;if(!commitCursorDraft(result.points,result.index))return;
  cursorEditorStatus('Planned point #'+(result.index+1)+' · position saved in draft, timestamp pending.');
 }
 function movePlannedCursor(index,to){
  if(state.role!=='director'||!state.cursorEdit||state.cursorPhase!=='placement'||state.savingSync)return;
- const points=cursorDraft(),moved=moveCursorDraftPoint(points,index,to);if(moved!==points){commitCursorDraft(moved,to);cursorEditorStatus('Point reordered. Its timestamp must be recorded again.')}
+ const points=cursorDraft(),moved=moveCursorDraftPoint(points,index,to);if(moved!==points&&commitCursorDraft(moved,to,false,{indexMap:cursorReorderMap(points.length,index,to)})){cursorEditorStatus(hasNavigationMarks()?'Ball reordered. Repeat/jump anchors preserved; generate timings before saving.':'Point reordered. Its timestamp must be recorded again.')}
 }
 function recordPlannedCursor(index,time=position()){
- if(state.role!=='director'||!state.cursorEdit||state.cursorPhase!=='timing'||state.savingSync||!cursorReady())return;
+ if(state.role!=='director'||!state.cursorEdit||state.cursorPhase!=='timing'||state.savingSync||!cursorReady()||hasNavigationMarks())return;
  if(state.loop||state.scrubbing||audioEl.seeking||$('playBtn').textContent.startsWith('Count')){toast('Wait for seeking or count-in to finish before marking a point.');return}
  const result=setCursorDraftTime(cursorDraft(),index,time,duration());if(!result.ok){cursorEditorStatus(result.error);toast(result.error);return}
  if(state.cursorRhythmConfig){state.cursorRhythmNeedsGenerate=false;state.cursorRhythmConfig=null}
@@ -880,13 +929,13 @@ function recordPlannedCursor(index,time=position()){
  cursorEditorStatus('Point #'+(index+1)+' timed at '+time.toFixed(2)+'s. '+(next<0?'All points timed. Save Rhythm Guide & reuse.':'Next: #'+(next+1)+'.'));
 }
 function markNextCursor(){const next=pendingCursorIndex(cursorDraft());if(next>=0)recordPlannedCursor(next)}
-function clearCursorPoints(){if(state.role==='director'&&state.cursorEdit&&!state.savingSync&&cursorDraft().length&&confirm('Clear all Rhythm Guide points for this track? Previously saved legacy scrolling will be used instead.')){state.cursorGuideCountPending=null;cursorLineMode=null;cursorLineStart=null;state.cursorAlignment=null;state.cursorGuides=[];state.cursorRhythmNeedsGenerate=false;state.cursorRhythmConfig=null;state.cursorRepeatPick=null;commitCursorDraft([],-1)}}
+function clearCursorPoints(){if(state.role==='director'&&state.cursorEdit&&!state.savingSync&&cursorDraft().length&&confirm('Clear all Rhythm Guide points and any repeats/jumps for this track? Previously saved legacy scrolling will be used instead.')){state.cursorGuideCountPending=null;cursorLineMode=null;cursorLineStart=null;state.cursorAlignment=null;state.cursorGuides=[];state.cursorRhythmNeedsGenerate=false;state.cursorRhythmConfig=null;state.cursorRepeatPick=null;commitCursorDraft([],-1)}}
 async function saveCursorPoints(){
  if(state.role!=='director'||state.savingSync||!state.cursorDirty||state.dirty||state.markerEdit||state.cursorRepeatPick||!cursorReady())return;
- const validated=validateCursorDraft(cursorDraft(),duration(),state.doc.numPages);if(!validated.ok){cursorEditorStatus(validated.error);toast(validated.error);return}
+ const sourceDraft=cursorDraft();const validated=state.cursorRhythmConfig?.coda?validateCursorDraft(sourceDraft.filter(p=>!p.rhythmSkipped),duration(),state.doc.numPages):validateCursorDraft(cursorDraft(),duration(),state.doc.numPages);if(!validated.ok){cursorEditorStatus(validated.error);toast(validated.error);return}
  if(state.cursorRhythmNeedsGenerate){toast('Generate the edited rhythm timings before saving.');return}
  let points=validated.points;const id=state.track.id,source=state.track,pdfId=state.pdf.id;
- if(!state.cursorShiftPending&&state.cursorRhythmConfig?.repeats?.length){const r=rhythmResult();if(!r.ok){toast(r.error);return}points=r.playbackPoints.map(({time,page,x,y})=>({time,page,x,y}))}
+ if(!state.cursorShiftPending&&(state.cursorRhythmConfig?.repeats?.length||state.cursorRhythmConfig?.coda)){const r=rhythmResult();if(!r.ok){toast(r.error);return}points=r.playbackPoints.map(({time,page,x,y})=>({time,page,x,y}))}
  const existing=state.local?null:state.pro.entries[id]||null;const base=existing?.pdfId===pdfId?existing:{...state.cfg,pdfId,markers:state.markers,startPage:state.cfg.startPage||1,endPage:state.cfg.endPage||state.doc.numPages,startTime:state.cfg.startTime||0,endTime:state.cfg.endTime||duration()};
  const plan=state.cursorShiftPending?shiftRhythmPlan(state.cfg.cursorRhythm,points,points[0]?.time-state.cursorPoints[0]?.time):rhythmPlan(cursorDraft(),state.cursorRhythmConfig);
  if(!state.cursorShiftPending&&state.cursorRhythmConfig&&!plan){toast('Rhythm notation does not match the timestamps. Generate timings again before saving.');return}
@@ -907,7 +956,8 @@ async function saveCursorPoints(){
    state.pro=saved;state.cfg={...state.cfg,...saved.entries[id],cursorRhythm:saved.entries[id].cursorRhythm??null};
   }
   const meterStored=offsetOnly||saveMeterMetadata(localStorage,meterStorageContext(),plan,points,state.cursorRhythmConfig,cursorDraft());
-  const voltaStored=offsetOnly||saveVoltaMetadata(localStorage,meterStorageContext(),plan,points,state.cursorRhythmConfig);
+  const voltaStored=offsetOnly||saveVoltaMetadata(localStorage,meterStorageContext(),plan,points,state.cursorRhythmConfig,cursorDraft());
+  const dottedStored=offsetOnly||saveDottedMetadata(localStorage,meterStorageContext(),plan,points,state.cursorRhythmConfig,cursorDraft());
   clearRhythmSelection();clearPlacementSelection();cursorLineMode=null;cursorLineStart=null;state.cursorGuideCountPending=null;state.cursorDirty=false;state.cursorShiftPending=false;state.cursorEdit=false;state.cursorPoints=points;state.cursorDraft=null;state.cursorTimedDraft=[];state.cursorAlignment=null;state.cursorGuides=[];state.cursorGuideStage=null;state.cursorGuideStart=null;state.cursorRhythmConfig=null;state.cursorRhythmNeedsGenerate=false;state.cursorRepeatPick=null;state.cursorSelected=-1;if(state.cursorAutoBefore!==null)state.auto=state.cursorAutoBefore;state.cursorAutoBefore=null;state.lastPos=null;let reused=0,failed=[];
   for(const target of selected){
    const cfg=target.cfg,expected=target.expected,shift=shiftCursorPoints(points,target.offset,cfg.endTime>0?cfg.endTime:Infinity);
@@ -920,8 +970,8 @@ async function saveCursorPoints(){
    }catch(e){failed.push(target.track.name+' ('+e.message+')')}
   }
   if(!offsetOnly&&!state.local&&points.length&&matchingVersions(state.track,state.catalogue).some(t=>t.id!==id&&!state.pro.entries[t.id]?.cursorPoints?.length)){state.syncedMasterId=id;state.syncedMasterRhythm=true;}
-  text('cursorSaveStatus','Saved '+points.length+' Rhythm Guide points. '+reused+' matched version(s) updated.'+(matches.length-selected.length?' '+(matches.length-selected.length)+' existing Rhythm Guide mapping(s) kept.':'')+(failed.length?' Skipped: '+failed.join('; '):'')+(!meterStored?' This browser could not remember meter and beat-unit display settings. Shared timings were saved.':'')+(!voltaStored?' This browser could not remember unique alternate-ending editor points. Shared playback timing was saved.':''));
-  toast(!voltaStored?'Playback saved, but this browser could not remember the alternate-ending editor structure.':offsetOnly?'Rhythm Guide and scrolling offset saved for this track.':'Rhythm Guide points saved · '+reused+' other version(s) updated'+(failed.length?' · '+failed.length+' skipped':''));
+  text('cursorSaveStatus','Saved '+points.length+' Rhythm Guide points. '+reused+' matched version(s) updated.'+(matches.length-selected.length?' '+(matches.length-selected.length)+' existing Rhythm Guide mapping(s) kept.':'')+(failed.length?' Skipped: '+failed.join('; '):'')+(!meterStored?' This browser could not remember meter and beat-unit display settings. Shared timings were saved.':'')+(!voltaStored?' This browser could not remember unique repeat/jump editor points. Shared playback timing was saved.':'')+(!dottedStored?' This browser could not remember dotted-triplet display notation. Shared playback timing was saved.':''));
+  toast(!voltaStored?'Playback saved, but this browser could not remember the repeat/jump editor structure.':offsetOnly?'Rhythm Guide and scrolling offset saved for this track.':'Rhythm Guide points saved · '+reused+' other version(s) updated'+(failed.length?' · '+failed.length+' skipped':''));
  }catch(e){text('cursorSaveStatus','Rhythm Guide not saved: '+e.message);toast(e.message)}
  finally{state.savingSync=false;renderCursorPoints();renderMarkers();if(state.auto)syncToTime(true);if(!state.local){renderLibrary();text('mappedCount',state.catalogue.audio.filter(t=>t.legacy?.markers?.length||state.pro.entries[t.id]?.markers?.length||state.pro.entries[t.id]?.cursorPoints?.length).length)}}
 }
@@ -1191,7 +1241,7 @@ $('cursorGuideVisualSpacing').onclick=()=>startVisualSpacing('new');$('cursorGro
 $('cursorGroupMulti').onclick=togglePlacementMulti;$('cursorGroupDeselect').onclick=deselectPlacement;$('cursorGroupApply').onclick=applyGroupSpacing;$('cursorGroupGap').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();applyGroupSpacing()}};
 $('cursorRhythmMulti').onclick=()=>rhythmMultiMode?resetRhythmMulti():toggleRhythmMulti();$('cursorRhythmChoose').onclick=applySelectedRhythm;$('cursorRhythmDeselect').onclick=resetRhythmMulti;
 $('cursorCopyLine').onclick=beginCopyLine;$('cursorPasteLine').onclick=beginPasteLine;$('cursorCancelLine').onclick=cancelLinePick;$('cursorGuideFill').onclick=fillGuideCount;$('cursorGuideSkip').onclick=cancelGuideCount;$('cursorGuideCount').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();fillGuideCount()}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancelGuideCount()}};
-$('playBtn').onclick=togglePlay;$('stop').onclick=stopPlayback;$('rewind').onclick=()=>seekTo(position()-5,true);$('forward').onclick=()=>seekTo(position()+5,true);$('seek').onpointerdown=beginScrub;$('seek').oninput=handleSeekInput;$('seek').onchange=finishScrub;$('seek').onblur=finishScrub;window.addEventListener('pointerup',finishScrub);window.addEventListener('pointercancel',finishScrub);window.addEventListener('blur',finishScrub);$('speed').onchange=setRate;$('autoBtn').onclick=()=>{state.auto=!state.auto;if(!state.auto)cancelJump();if(state.auto&&state.markerEdit)state.markerEdit=false;updateControls();renderMarkers();if(state.auto)syncToTime(true)};$('loopBtn').onclick=toggleLoop;$('rangeA').oninput=e=>setA(Number(e.target.value));$('rangeB').oninput=e=>setB(Number(e.target.value));$('setA').onclick=()=>setA(position());$('setB').onclick=()=>setB(position());$('jumpA').onclick=()=>seekTo(state.a,true);$('countBtn').onclick=()=>{state.countIn=!state.countIn;updateControls();if(state.countIn)toast('Count-in: 4 beats. Set the BPM next to the button.')};$('zoomOut').onclick=()=>setZoom(state.zoom-5);$('zoomIn').onclick=()=>setZoom(state.zoom+5);$('zoomRange').oninput=e=>setZoom(Number(e.target.value));$('fitWidth').onclick=()=>setZoom(100);$('fitPage').onclick=fitPage;$('fullBtn').onclick=()=>togglePlayerFullscreen();$('exitPlayerBtn').onclick=exitPlayer;$('fullSyncToggle').onclick=()=>setFullSyncDrawer(!state.fullSyncOpen);$('closeFullSync').onclick=()=>setFullSyncDrawer(false);$('scoreThemeBtn').onclick=toggleScoreTheme;$('scoreCursorBtn').onclick=toggleScoreCursor;$('drawToggle').onclick=()=>setDrawMode(!state.drawMode);$('inkRed').onclick=()=>selectInkTool('red');$('inkBlack').onclick=()=>selectInkTool('black');$('inkWhite').onclick=()=>selectInkTool('white');$('inkEraser').onclick=()=>selectInkTool('eraser');$('inkSize').onchange=e=>{state.inkSize=clamp(Number(e.target.value)||0,0,INK_WIDTHS.length-1);refreshInkTools()};$('inkUndo').onclick=undoInk;$('inkClear').onclick=clearInk;$('inkDone').onclick=()=>setDrawMode(false);$('prevPage').onclick=()=>manualPage(-1);$('nextPage').onclick=()=>manualPage(1);$('cursorEdit').onclick=toggleCursorEdit;$('cursorPlacement').onclick=()=>setCursorPass('placement');$('cursorTiming').onclick=()=>setCursorPass('timing');$('cursorRhythm').onclick=()=>setCursorPass('rhythm');$('cursorRhythmBpm').onchange=e=>updateRhythmConfig('bpm',e.target.value===''?NaN:Number(e.target.value));$('cursorRhythmStart').onchange=e=>updateRhythmConfig('start',e.target.value===''?NaN:Number(e.target.value));$('cursorRhythmDefault').onchange=e=>updateRhythmConfig('defaultBeats',Number(e.target.value));$('cursorRhythmPlayhead').onclick=()=>updateRhythmConfig('start',position());$('cursorRhythmGenerate').onclick=generateRhythmTiming;$('cursorRepeatStart').onclick=beginRepeatPick;$('cursorRepeatApply').onclick=applyRepeatSection;$('cursorRepeatCancel').onclick=()=>{state.cursorRepeatPick=null;renderCursorPoints()};$('cursorRhythmReset').onclick=()=>{if(rhythmAllowed()&&confirm('Reset all rhythmic durations and tempo changes to the default? Recorded timestamps stay until you Generate timings.')){state.cursorDraft=cursorDraft().map(p=>({...p,rhythmBeats:null,rhythmRest:false,rhythmTempo:null}));state.cursorRhythmNeedsGenerate=true;renderCursorPoints()}};$('cursorGuide').onclick=startCursorGuide;$('cursorAlignment').onclick=()=>{if(state.cursorEdit&&state.cursorPhase==='placement'&&!state.savingSync){state.cursorAlignment=null;state.cursorGuideStage=null;state.cursorGuideStart=null;renderCursorPoints()}};$('cursorSpaceNext').onclick=addSpacedCursorPoint;$('cursorSpacing').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('cursorSpacing').blur()}});$('cursorMarkNext').onclick=markNextCursor;$('cursorRecordSelected').onclick=()=>recordPlannedCursor(state.cursorSelected);$('cursorResetTimes').onclick=()=>{if(state.role==='director'&&state.cursorEdit&&state.cursorPhase==='timing'&&!state.savingSync&&confirm('Clear every Rhythm Guide timestamp and record again? The planned positions and saved scroll sync lines stay unchanged.')){commitCursorDraft(cursorDraft().map(p=>({...p,time:null})),0);cursorEditorStatus('All draft timestamps cleared. Start recording at point #1.')}};$('cursorSave').onclick=saveCursorPoints;$('cursorClear').onclick=clearCursorPoints;$('markerMode').onclick=toggleMarkerMode;$('addMarker').onclick=markAtPlayhead;$('clearMarkers').onclick=()=>{if(!state.cursorEdit&&!state.cursorDirty&&state.role==='director'&&confirm('Clear the current Pro marker list? This does not alter the old Trainer.')){state.markers=[];state.dirty=true;renderMarkers()}};$('saveMarkers').onclick=saveSync;
+$('playBtn').onclick=togglePlay;$('stop').onclick=stopPlayback;$('rewind').onclick=()=>seekTo(position()-5,true);$('forward').onclick=()=>seekTo(position()+5,true);$('seek').onpointerdown=beginScrub;$('seek').oninput=handleSeekInput;$('seek').onchange=finishScrub;$('seek').onblur=finishScrub;window.addEventListener('pointerup',finishScrub);window.addEventListener('pointercancel',finishScrub);window.addEventListener('blur',finishScrub);$('speed').onchange=setRate;$('autoBtn').onclick=()=>{state.auto=!state.auto;if(!state.auto)cancelJump();if(state.auto&&state.markerEdit)state.markerEdit=false;updateControls();renderMarkers();if(state.auto)syncToTime(true)};$('loopBtn').onclick=toggleLoop;$('rangeA').oninput=e=>setA(Number(e.target.value));$('rangeB').oninput=e=>setB(Number(e.target.value));$('setA').onclick=()=>setA(position());$('setB').onclick=()=>setB(position());$('jumpA').onclick=()=>seekTo(state.a,true);$('countBtn').onclick=()=>{state.countIn=!state.countIn;updateControls();if(state.countIn)toast('Count-in: 4 beats. Set the BPM next to the button.')};$('zoomOut').onclick=()=>setZoom(state.zoom-5);$('zoomIn').onclick=()=>setZoom(state.zoom+5);$('zoomRange').oninput=e=>setZoom(Number(e.target.value));$('fitWidth').onclick=()=>setZoom(100);$('fitPage').onclick=fitPage;$('fullBtn').onclick=()=>togglePlayerFullscreen();$('exitPlayerBtn').onclick=exitPlayer;$('fullSyncToggle').onclick=()=>setFullSyncDrawer(!state.fullSyncOpen);$('closeFullSync').onclick=()=>setFullSyncDrawer(false);$('scoreThemeBtn').onclick=toggleScoreTheme;$('scoreCursorBtn').onclick=toggleScoreCursor;$('drawToggle').onclick=()=>setDrawMode(!state.drawMode);$('inkRed').onclick=()=>selectInkTool('red');$('inkBlack').onclick=()=>selectInkTool('black');$('inkWhite').onclick=()=>selectInkTool('white');$('inkEraser').onclick=()=>selectInkTool('eraser');$('inkSize').onchange=e=>{state.inkSize=clamp(Number(e.target.value)||0,0,INK_WIDTHS.length-1);refreshInkTools()};$('inkUndo').onclick=undoInk;$('inkClear').onclick=clearInk;$('inkDone').onclick=()=>setDrawMode(false);$('prevPage').onclick=()=>manualPage(-1);$('nextPage').onclick=()=>manualPage(1);$('cursorEdit').onclick=toggleCursorEdit;$('cursorPlacement').onclick=()=>setCursorPass('placement');$('cursorTiming').onclick=()=>setCursorPass('timing');$('cursorRhythm').onclick=()=>setCursorPass('rhythm');$('cursorRhythmBpm').onchange=e=>updateRhythmConfig('bpm',e.target.value===''?NaN:Number(e.target.value));$('cursorRhythmStart').onchange=e=>updateRhythmConfig('start',e.target.value===''?NaN:Number(e.target.value));$('cursorRhythmDefault').onchange=e=>updateRhythmConfig('defaultBeats',e.target.value);$('cursorRhythmPlayhead').onclick=()=>updateRhythmConfig('start',position());$('cursorRhythmGenerate').onclick=generateRhythmTiming;$('cursorRepeatStart').onclick=beginRepeatPick;$('cursorRepeatApply').onclick=applyRepeatSection;$('cursorRepeatCancel').onclick=()=>{state.cursorRepeatPick=null;renderCursorPoints()};$('cursorRhythmReset').onclick=()=>{if(rhythmAllowed()&&confirm('Reset all rhythmic durations and tempo changes to the default? Recorded timestamps stay until you Generate timings.')){state.cursorDraft=cursorDraft().map(p=>({...p,rhythmBeats:null,rhythmRest:false,rhythmTempo:null,rhythmNotationKind:null}));state.cursorRhythmNeedsGenerate=true;renderCursorPoints()}};$('cursorGuide').onclick=startCursorGuide;$('cursorAlignment').onclick=()=>{if(state.cursorEdit&&state.cursorPhase==='placement'&&!state.savingSync){state.cursorAlignment=null;state.cursorGuideStage=null;state.cursorGuideStart=null;renderCursorPoints()}};$('cursorSpaceNext').onclick=addSpacedCursorPoint;$('cursorSpacing').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('cursorSpacing').blur()}});$('cursorMarkNext').onclick=markNextCursor;$('cursorRecordSelected').onclick=()=>recordPlannedCursor(state.cursorSelected);$('cursorResetTimes').onclick=()=>{if(state.role==='director'&&state.cursorEdit&&state.cursorPhase==='timing'&&!state.savingSync&&!hasNavigationMarks()&&confirm('Clear every Rhythm Guide timestamp and record again? The planned positions and saved scroll sync lines stay unchanged.')){commitCursorDraft(cursorDraft().map(p=>({...p,time:null})),0);cursorEditorStatus('All draft timestamps cleared. Start recording at point #1.')}};$('cursorSave').onclick=saveCursorPoints;$('cursorClear').onclick=clearCursorPoints;$('markerMode').onclick=toggleMarkerMode;$('addMarker').onclick=markAtPlayhead;$('clearMarkers').onclick=()=>{if(!state.cursorEdit&&!state.cursorDirty&&state.role==='director'&&confirm('Clear the current Pro marker list? This does not alter the old Trainer.')){state.markers=[];state.dirty=true;renderMarkers()}};$('saveMarkers').onclick=saveSync;
 $('cursorRepairRow').onclick=repairSelectedRow;
 $('cursorSwingFeel').onchange=()=>renderCursorPoints();$('cursorSwingAll').onclick=()=>changeSwingFeel(false);$('cursorSwingSelection').onclick=()=>changeSwingFeel(true);
 $('cursorRhythmBpm').onchange=e=>setBasePrintedTempo(Number(e.target.value),Number($('cursorRhythmUnit').value));
@@ -1199,7 +1249,7 @@ $('cursorRhythmUnit').onchange=e=>setBasePrintedTempo(Number($('cursorRhythmBpm'
 $('cursorRhythmMeter').onchange=e=>setBaseMeter(e.target.value);
 $('cursorMeterPulse').onclick=()=>{const m=meterInfo(rhythmConfig().rhythmMeter||'4/4');if(m&&RHYTHM_VALUES.some(([v])=>v===m.pulse))updateRhythmConfig('defaultBeats',m.pulse)};
 $('cursorReadScore').onclick=()=>readScoreMarkings();
-$('cursorAlternateStart').onclick=()=>beginRepeatPick(true);
+$('cursorAlternateStart').onclick=()=>beginRepeatPick(true);$('cursorCodaStart').onclick=()=>beginRepeatPick('coda');
 const cursorStartMarker=$('cursorStartMarker');
 cursorStartMarker.onpointerdown=beginCursorStartDrag;cursorStartMarker.onpointermove=moveCursorStartDrag;cursorStartMarker.onpointerup=e=>endCursorStartDrag(e);cursorStartMarker.onpointercancel=e=>endCursorStartDrag(e,true);cursorStartMarker.onlostpointercapture=e=>endCursorStartDrag(e,true);
 cursorStartMarker.onclick=()=>{if(!suppressCursorStartClick&&Number.isFinite(shownCursorStart()))seekTo(shownCursorStart(),true)};
