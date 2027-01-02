@@ -1,3 +1,4 @@
+import * as bounds from './beta-cursor-bounds.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -14,7 +15,7 @@ let moved=moveCursorDraftPoint(timed.points,0,2);assert.equal(moved[2].time,null
 
 // Invoke real app functions and key handler with synthetic PDF/audio DOM.
 class E{constructor(){this.children=[];this.style={};this.dataset={};this.attrs={};this.hidden=false;this.disabled=false;this.textContent='';this.classList={add(){},toggle(){}};this.childElementCount=0;}
- setAttribute(k,v){this.attrs[k]=v}append(...items){for(let item of items){item.parent=this;item.parentNode=this;this.children.push(item)}}replaceChildren(){this.children=[]}querySelectorAll(sel){return this.children.filter(e=>e.cls===sel.slice(1))}remove(){if(this.parent)this.parent.children=this.parent.children.filter(e=>e!==this)}
+ setAttribute(k,v){this.attrs[k]=v}append(...items){for(let item of items){item.parent=this;item.parentNode=this;this.children.push(item)}}replaceChildren(){this.children=[]}querySelectorAll(sel){return this.children.filter(e=>e.cls?.split(' ').includes(sel.slice(1)))}remove(){if(this.parent)this.parent.children=this.parent.children.filter(e=>e!==this)}
  getBoundingClientRect(){return {left:0,top:0,width:1000,height:1000}}
 }
 const src=fs.readFileSync(new URL('./beta-app.mjs',import.meta.url),'utf8');
@@ -28,7 +29,8 @@ const markers=[{time:0,page:1,progress:.4},{time:10,page:2,progress:.4}];
 const state={role:'director',view:'player',doc:{numPages:2},track:{id:'audio'},pdf:{id:'pdf'},markers,cursorPoints:structuredClone(saved),cursorEdit:false,cursorDirty:false,cursorDraft:null,cursorTimedDraft:[],cursorSelected:-1,cursorAlignment:null,cursorAutoBefore:null,cursorPhase:'placement',markerEdit:false,dirty:false,drawMode:false,auto:true,loop:true,pages:new Map([[1,{div:new E()}],[2,{div:new E()}]])};
 const node=(tag,text,cls)=>Object.assign(new E(),{textContent:text,cls});
 const btn=(label,onclick)=>Object.assign(new E(),{textContent:label,onclick});
-const vmctx=vm.createContext({...plan,RHYTHM_VALUES,calculateRhythmTimes,rhythmNotation,rhythmPlan,restoreRhythmPlan,shiftRhythmPlan,fitRhythmTempo,cursorPoseAt,cursorTrailAt,state,$,document,audioEl,score:new E(),node,btn,field:()=>new E(),text:(id,t)=>$(id).textContent=t,canPlay:()=>true,position:()=>audioEl.currentTime,duration:()=>20,clamp:(v,a,b)=>Math.max(a,Math.min(b,v)),prefs:{cursor:true},cancelCount(){},cancelJump(){},syncToTime(){sync++},renderCursorStartMarker(){},renderTimelineMarkers(){},updateControls(){},updateLoopUI(){},toast:m=>toasts.push(m),setDrawMode(){},confirm:()=>true,seekTo(){},handleMarkerKey:()=>false,markerDigits:'',clearMarkerDigits(){},isInkUndoShortcut:()=>false,inkUndoHold:{stop(){}}});
+const boundsStorage=new Map();const localStorage={getItem:k=>boundsStorage.get(k)||null,setItem:(k,v)=>boundsStorage.set(k,v)};
+const vmctx=vm.createContext({...plan,...bounds,localStorage,RHYTHM_VALUES,calculateRhythmTimes,rhythmNotation,rhythmPlan,restoreRhythmPlan,shiftRhythmPlan,fitRhythmTempo,cursorPoseAt,cursorTrailAt,state,$,document,audioEl,score:new E(),node,btn,field:()=>new E(),text:(id,t)=>$(id).textContent=t,canPlay:()=>true,position:()=>audioEl.currentTime,duration:()=>20,clamp:(v,a,b)=>Math.max(a,Math.min(b,v)),prefs:{cursor:true},cancelCount(){},cancelJump(){},syncToTime(){sync++},renderCursorStartMarker(){},renderTimelineMarkers(){},updateControls(){},updateLoopUI(){},toast:m=>toasts.push(m),setDrawMode(){},confirm:()=>true,seekTo(){},handleMarkerKey:()=>false,markerDigits:'',clearMarkerDigits(){},isInkUndoShortcut:()=>false,inkUndoHold:{stop(){}}});
 vm.runInContext(src.slice(src.indexOf('let lineCursorElement'),src.indexOf('async function saveCursorPoints')),vmctx);
 vm.runInContext(src.slice(src.indexOf("document.addEventListener('keydown',e=>{"),src.indexOf("window.addEventListener('beforeunload'")),vmctx);
 vmctx.toggleCursorEdit();assert.deepEqual(state.cursorDraft,saved);assert(!state.cursorDirty&&state.cursorEdit&&audioEl.paused&&!state.auto);
@@ -95,7 +97,7 @@ assert.equal(plan.makeCursorGuide({page:1,x:.1,y:.4},{page:2,x:.8,y:.4}),null);
 assert(!plan.planSpacedCursorPoint([{page:2,y:.42,x:.75,time:null}],guide,10).ok);
 vmctx.setCursorPass('placement');state.cursorDraft=structuredClone(sixty);state.cursorGuides=[];state.cursorAlignment=null;
 vmctx.startCursorGuide();vmctx.addCursorPoint({clientX:100,clientY:200},1);vmctx.addCursorPoint({clientX:900,clientY:230},1);
-assert.equal(state.cursorDraft.length,60);assert.equal(state.cursorGuides[0].y,.2);
+assert.equal(state.cursorDraft.length,60);assert(state.cursorGuides.some(g=>g.page===1&&g.y===.2&&g.explicit));
 vmctx.previewCursorPoint({clientX:220,clientY:220},1);assert(state.pages.get(1).div.children.some(e=>e.cls==='pdf-cursor-preview'&&e.style.top==='20%'));
 vmctx.addCursorPoint({clientX:220,clientY:220},1);assert.equal(state.cursorDraft.length,61);assert.equal(state.cursorSelected,2);assert.equal(state.cursorDraft[2].y,.2);assert.deepEqual(state.cursorDraft.filter(p=>p.time!==null),sixty);
 console.log('PASS: explicit guide, hover preview, missing point insertion after 60 saved points, isolated geometry/time edits, T-order preserved');
@@ -132,7 +134,7 @@ assert.deepEqual(plan.pasteCursorLine(copySource,line,{page:1,x:.1,y:.1},{page:1
 const one=plan.copyCursorLine([copySource[0]],0);assert.equal(plan.pasteCursorLine([],one,{page:2,x:.8,y:.5},{page:2,x:.2,y:.5}).points[0].x,.2);
 // Actual editor handlers: mode selection, copy by clicking source point,
 // repeat-safe paste via new line anchors and generate, then existing map stays unchanged.
-Object.assign(state,{role:'director',cursorEdit:true,cursorPhase:'rhythm',cursorDraft:structuredClone(copySource),cursorRhythmConfig:{bpm:100,start:1,defaultBeats:1},cursorRhythmNeedsGenerate:false,cursorDirty:false,cursorSelected:0,markers,markerEdit:false,dirty:false,savingSync:false,cursorGuides:[]});
+Object.assign(state,{cursorBounds:bounds.normaliseBounds(null),role:'director',cursorEdit:true,cursorPhase:'rhythm',cursorDraft:structuredClone(copySource),cursorRhythmConfig:{bpm:100,start:1,defaultBeats:1},cursorRhythmNeedsGenerate:false,cursorDirty:false,cursorSelected:0,markers,markerEdit:false,dirty:false,savingSync:false,cursorGuides:[]});
 vmctx.beginCopyLine();assert(vmctx.pickCopyLine(1));assert($('cursorLineStatus').textContent.includes('3 beats copied'));
 vmctx.beginPasteLine();assert(vmctx.handleLinePick({clientX:100,clientY:300},2));assert(vmctx.handleLinePick({clientX:500,clientY:300},2));
 assert.equal(state.cursorDraft.length,7);assert(state.cursorRhythmNeedsGenerate);assert($('cursorSave').disabled);assert.equal(state.cursorDraft[4].rhythmRest,true);
@@ -151,7 +153,7 @@ assert(state.cursorRhythmNeedsGenerate);assert($('cursorSave').disabled);
 vmctx.generateRhythmTiming();assert(Math.abs(state.cursorDraft.at(-1).time-3.1)<1e-6);
 
 // v1.4: paste remains armed for every following line until explicitly ended.
-Object.assign(state,{role:'director',cursorEdit:true,cursorPhase:'rhythm',cursorDraft:structuredClone(copySource),cursorRhythmConfig:{bpm:120,start:0,defaultBeats:1},cursorRhythmNeedsGenerate:false,cursorDirty:false,cursorSelected:0,markerEdit:false,dirty:false,savingSync:false,cursorGuides:[]});
+Object.assign(state,{cursorBounds:bounds.normaliseBounds(null),role:'director',cursorEdit:true,cursorPhase:'rhythm',cursorDraft:structuredClone(copySource),cursorRhythmConfig:{bpm:120,start:0,defaultBeats:1},cursorRhythmNeedsGenerate:false,cursorDirty:false,cursorSelected:0,markerEdit:false,dirty:false,savingSync:false,cursorGuides:[]});
 vmctx.beginCopyLine();vmctx.pickCopyLine(1);vmctx.beginPasteLine();
 vmctx.handleLinePick({clientX:100,clientY:600},1);vmctx.handleLinePick({clientX:800,clientY:600},1);
 assert.equal($('cursorPasteLine').attrs['aria-pressed'],'true');assert.equal($('cursorCancelLine').textContent,'Done pasting');assert.match($('cursorLineStatus').textContent,/next empty line/);
@@ -166,7 +168,7 @@ assert.deepEqual(state.markers,markers);
 
 // v1.4: once a new line is anchored, prompt for count, including both endpoints.
 // Empty/invalid counts do not modify points; existing rows are never overwritten.
-Object.assign(state,{cursorPhase:'placement',cursorDraft:structuredClone(copySource),cursorRhythmConfig:null,cursorRhythmNeedsGenerate:false,cursorDirty:false,cursorGuides:[],cursorAlignment:null});
+Object.assign(state,{cursorBounds:bounds.normaliseBounds(null),cursorPhase:'placement',cursorDraft:structuredClone(copySource),cursorRhythmConfig:null,cursorRhythmNeedsGenerate:false,cursorDirty:false,cursorGuides:[],cursorAlignment:null});
 vmctx.startCursorGuide();vmctx.addCursorPoint({clientX:100,clientY:600},1);vmctx.addCursorPoint({clientX:800,clientY:620},1);
 assert(!$('cursorGuideCountTools').hidden);
 $('cursorGuideCount').value='2.5';vmctx.fillGuideCount();assert.equal(state.cursorDraft.length,4);assert(!$('cursorGuideCountTools').hidden);
@@ -185,7 +187,7 @@ console.log('PASS: continuous paste, cancel/generate stops paste; evenly spaced 
 // v1.5: select non-contiguous notes, ranges and touch-friendly toggle.
 // Actual score glyph handlers and bulk palette preserve geometry, tempo changes and unselected notes.
 const multiSource=Array.from({length:8},(_,i)=>({page:i<5?1:2,x:.1+(i%5)*.15,y:.2,time:1+i*.5,rhythmBeats:1,rhythmRest:false,...(i===3?{rhythmTempo:90}:{})}));
-Object.assign(state,{role:'director',cursorEdit:true,cursorPhase:'rhythm',cursorDraft:structuredClone(multiSource),cursorRhythmConfig:{bpm:120,start:1,defaultBeats:1},cursorRhythmNeedsGenerate:false,cursorDirty:false,cursorSelected:-1,markers,markerEdit:false,dirty:false,savingSync:false,cursorGuides:[]});
+Object.assign(state,{cursorBounds:bounds.normaliseBounds(null),role:'director',cursorEdit:true,cursorPhase:'rhythm',cursorDraft:structuredClone(multiSource),cursorRhythmConfig:{bpm:120,start:1,defaultBeats:1},cursorRhythmNeedsGenerate:false,cursorDirty:false,cursorSelected:-1,markers,markerEdit:false,dirty:false,savingSync:false,cursorGuides:[]});
 vmctx.resetRhythmMulti();
 function glyph(i){return state.pages.get(multiSource[i].page).div.children.find(e=>e.attrs['aria-label']?.startsWith('Edit rhythm point '+(i+1)+':'))}
 function click(i,mods={}){glyph(i).onclick({stopPropagation(){},preventDefault(){},...mods})}
@@ -222,7 +224,7 @@ group=plan.moveCursorGroup([...groupSource,{page:2,x:.9,y:.4,time:4}],[1,5],.5);
 group=plan.spaceCursorGroup(groupSource,[1,2,3],10);assert(group.ok);assert.deepEqual(group.points.map(p=>p.x),[.1,.2,.3,.4,.8]);assert.deepEqual(geometryOnly(group.points),geometryOnly(groupSource));
 assert(!plan.spaceCursorGroup(groupSource,[1,3],10).ok);assert(!plan.spaceCursorGroup(groupSource,[2,3,4],50).ok);assert(!plan.spaceCursorGroup(groupSource,[1,2],.05).ok);
 assert(!plan.spaceCursorGroup([...groupSource,{page:2,x:.9,y:.4,time:4}],[1,5],10).ok);
-Object.assign(state,{role:'director',cursorEdit:true,cursorPhase:'placement',cursorDirty:false,cursorRhythmNeedsGenerate:false,cursorRhythmConfig:null,cursorDraft:structuredClone(groupSource),cursorGuides:[{page:1,y:.4,start:.1,end:.8,explicit:true}],cursorAlignment:null,cursorGuideStage:null,cursorGuideCountPending:null});
+Object.assign(state,{cursorBounds:bounds.normaliseBounds(null),role:'director',cursorEdit:true,cursorPhase:'placement',cursorDirty:false,cursorRhythmNeedsGenerate:false,cursorRhythmConfig:null,cursorDraft:structuredClone(groupSource),cursorGuides:[{page:1,y:.4,start:.1,end:.8,explicit:true}],cursorAlignment:null,cursorGuideStage:null,cursorGuideCountPending:null});
 vmctx.deselectPlacement();vmctx.selectPlacementPoint(1,{ctrlKey:true});vmctx.selectPlacementPoint(3,{shiftKey:true});
 assert.match($('cursorGroupStatus').textContent,/3 selected/);
 $('cursorGroupGap').value='10';vmctx.applyGroupSpacing();assert.deepEqual(state.cursorDraft.map(p=>p.x),[.1,.2,.3,.4,.8]);assert.deepEqual(geometryOnly(state.cursorDraft),geometryOnly(groupSource));assert.match($('cursorGroupStatus').textContent,/3 selected/);
@@ -236,3 +238,32 @@ vmctx.togglePlacementMulti();vmctx.selectPlacementPoint(0);vmctx.selectPlacement
 vmctx.deselectPlacement();assert.match($('cursorGroupStatus').textContent,/0 selected/);
 state.role='student';const unchanged=structuredClone(state.cursorDraft);vmctx.applyGroupSpacing();assert.deepEqual(state.cursorDraft,unchanged);
 console.log('PASS: group selection and drag preserve spacing, timing, notes/rests, row and existing markers; page and neighboring beat bounds, spacing adjustment, mode reset, director-only.');
+
+// v1.8: actual editor interactions enforce global and per-line boundaries.
+vm.runInContext('cursorSuppressClickUntil=0',vmctx);
+Object.assign(state,{role:'director',cursorEdit:true,cursorPhase:'placement',cursorDraft:[],cursorTimedDraft:[],cursorDirty:false,cursorRhythmConfig:null,cursorRhythmNeedsGenerate:false,cursorSelected:-1,cursorGuides:[],cursorAlignment:null,cursorGuideStage:null,cursorGuideCountPending:null,cursorBounds:bounds.normaliseBounds(null),boundaryPick:null,markerEdit:false,dirty:false,savingSync:false});
+vmctx.clearPlacementSelection();
+vmctx.beginBoundaryPick('global-start');
+vmctx.addCursorPoint({clientX:150,clientY:100},1);
+vmctx.addCursorPoint({clientX:850,clientY:100},1);
+assert.equal(state.cursorBounds.global.start,.15);assert.equal(state.cursorBounds.global.end,.85);
+assert(state.pages.get(2).div.children.some(e=>e.cls==='pdf-cursor-boundary global'&&e.style.left==='15%'));
+vmctx.addCursorPoint({clientX:100,clientY:200},1);assert.equal(state.cursorDraft.length,0);
+vmctx.beginBoundaryPick('global-row');vmctx.addCursorPoint({clientX:500,clientY:200},1);
+$('cursorGuideCount').value='3';vmctx.fillGuideCount();
+assert.deepEqual(state.cursorDraft.map(p=>p.x),[.15,.5,.85]);
+$('cursorSpacing').value='10';vmctx.addSpacedCursorPoint();assert.equal(state.cursorDraft.length,3);
+vmctx.startCursorGuide();vmctx.addCursorPoint({clientX:250,clientY:500},1);vmctx.addCursorPoint({clientX:750,clientY:520},1);
+$('cursorGuideCount').value='3';vmctx.fillGuideCount();
+assert.deepEqual(state.cursorDraft.filter(p=>p.y===.5).map(p=>p.x),[.25,.5,.75]);
+assert(state.pages.get(1).div.children.some(e=>e.cls==='pdf-cursor-boundary override'&&e.style.left==='25%'));
+vmctx.addCursorPoint({clientX:100,clientY:500},1);assert.equal(state.cursorDraft.length,6);
+vmctx.beginBoundaryPick('global-start');vmctx.addCursorPoint({clientX:300,clientY:100},1);vmctx.addCursorPoint({clientX:700,clientY:100},1);assert.equal(state.cursorBounds.global.start,.15); // refuses existing point loss
+vmctx.cancelBoundaryPick();
+state.cursorBounds=null;state.cursorBoundsLoadedKey=null;
+const restoredBounds=vmctx.cursorBounds();assert.equal(restoredBounds.global.start,.15);assert.equal(restoredBounds.rows[0].start,.25);
+assert(bounds.insideBounds(restoredBounds,state.cursorDraft[4]));
+vmctx.setCursorPass('rhythm');assert($('cursorBoundaryTools').hidden);
+assert(!state.pages.get(1).div.children.some(e=>e.cls?.startsWith('pdf-cursor-boundary')));
+assert.deepEqual(state.markers,markers);
+console.log('PASS: actual global boundary pick, shared page lines, line override, evenly spaced points, reject out-of-bounds clicks/R, conflict guard, reload and hide outside placement.');

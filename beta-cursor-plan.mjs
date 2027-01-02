@@ -123,20 +123,21 @@ function groupRows(points,indexes){
  points.forEach((p,i)=>{const key=p.page+':'+p.y.toFixed(8);if(!rows.has(key))rows.set(key,[]);rows.get(key).push({i,p})});
  return [...rows.values()].filter(row=>row.some(({i})=>selected.has(i))).map(row=>row.sort((a,b)=>a.p.x-b.p.x||a.i-b.i));
 }
-export function moveCursorGroup(points,indexes,delta){
+export function moveCursorGroup(points,indexes,delta,boundsFor=()=>({start:0,end:1})){
  const ids=groupIndexes(points,indexes),selected=new Set(ids);
  if(ids.length<2||!num(delta))return {ok:false,error:'Select at least two balls to move.'};
  let lo=-Infinity,hi=Infinity;
- for(const i of ids){lo=Math.max(lo,-points[i].x);hi=Math.min(hi,1-points[i].x)}
+ for(const i of ids){const b=boundsFor(points[i]);lo=Math.max(lo,b.start-points[i].x);hi=Math.min(hi,b.end-points[i].x)}
  for(const row of groupRows(points,ids))for(let i=1;i<row.length;i++){
   const a=row[i-1],b=row[i],gap=b.p.x-a.p.x;
   if(selected.has(a.i)===selected.has(b.i))continue;
   if(selected.has(a.i))hi=Math.min(hi,Math.max(0,gap-GROUP_GAP));else lo=Math.max(lo,Math.min(0,GROUP_GAP-gap));
  }
+ if(lo>hi)return {ok:false,error:'The selected balls cannot fit within their line boundaries.'};
  const applied=Math.min(hi,Math.max(lo,delta));
  return {ok:true,delta:applied,points:points.map((p,i)=>selected.has(i)?{...p,x:Number((p.x+applied).toFixed(12))}:p)};
 }
-export function spaceCursorGroup(points,indexes,percent){
+export function spaceCursorGroup(points,indexes,percent,boundsFor=()=>({start:0,end:1})){
  const ids=groupIndexes(points,indexes);
  if(ids.length<2)return {ok:false,error:'Select at least two balls.'};
  if(!num(percent)||percent<.1||percent>100)return {ok:false,error:'Enter spacing from 0.1% to 100% of the PDF width.'};
@@ -144,7 +145,7 @@ export function spaceCursorGroup(points,indexes,percent){
  if(ids.some(i=>!sameRow(points[i],first)))return {ok:false,error:'Select balls on the same line to adjust their spacing.'};
  const sorted=ids.sort((a,b)=>points[a].x-points[b].x),left=points[sorted[0]].x;
  const positions=new Map(sorted.map((id,i)=>[id,Number((left+i*percent/100).toFixed(12))]));
- if(positions.get(sorted.at(-1))>1)return {ok:false,error:'The selected balls would extend beyond the page.'};
+ if(sorted.some(id=>{const b=boundsFor(points[id]),x=positions.get(id);return x<b.start-1e-10||x>b.end+1e-10}))return {ok:false,error:'The selected balls would extend beyond their line boundaries.'};
  const row=groupRows(points,ids)[0];
  for(let i=1;i<row.length;i++){
   const a=row[i-1],b=row[i];
